@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Leuven Drive — Open World Rijgame</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #10161c; font-family: 'Segoe UI', Arial, sans-serif; }
+  #game { display: block; width: 100%; height: 100%; }
+  #hud {
+    position: fixed; top: 10px; left: 10px; color: #fff; pointer-events: none;
+    text-shadow: 0 1px 3px rgba(0,0,0,.8); user-select: none;
+  }
+  #carName { font-size: 20px; font-weight: 700; letter-spacing: .5px; }
+  #speed { font-size: 34px; font-weight: 800; }
+  #speed small { font-size: 14px; font-weight: 400; }
+  #hint {
+    position: fixed; bottom: 10px; left: 10px; color: #cfd8e3; font-size: 12px;
+    text-shadow: 0 1px 3px rgba(0,0,0,.8); pointer-events: none; user-select: none; line-height: 1.6;
+  }
+  #carButtons {
+    position: fixed; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .carBtn {
+    pointer-events: auto; cursor: pointer; border: 2px solid rgba(255,255,255,.25);
+    background: rgba(10,16,22,.72); color: #fff; border-radius: 8px; padding: 7px 12px;
+    font-size: 13px; font-weight: 600; min-width: 150px; text-align: left; transition: all .15s;
+  }
+  .carBtn small { display: block; font-weight: 400; opacity: .75; font-size: 11px; }
+  .carBtn.active { border-color: #ffd166; background: rgba(60,48,10,.85); }
+  .carBtn:hover { border-color: rgba(255,255,255,.6); }
+  #touch {
+    position: fixed; bottom: 14px; right: 14px; display: none; gap: 10px; align-items: flex-end;
+  }
+  #touch .tbtn {
+    width: 64px; height: 64px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35);
+    background: rgba(10,16,22,.55); color: #fff; font-size: 24px; display: flex;
+    align-items: center; justify-content: center; user-select: none; touch-action: none;
+  }
+  #touch .tbtn.wide { width: 76px; height: 76px; }
+  #touch .row { display: flex; gap: 10px; }
+  @media (pointer: coarse) { #touch { display: flex; } #hint .desktop { display: none; } }
+  @media (pointer: fine) { #hint .mobile { display: none; } }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud">
+  <div id="carName"></div>
+  <div id="speed">0 <small>km/u</small></div>
+</div>
+
+<div id="carButtons"></div>
+
+<div id="hint">
+  <div class="desktop">
+    <b>Besturing:</b> W / ↑ gas &nbsp;·&nbsp; S / ↓ rem &nbsp;·&nbsp; A D / ← → sturen<br>
+    <b>Wisselen:</b> 1 = Jesko &nbsp;·&nbsp; 2 = Aventador &nbsp;·&nbsp; 3 = Volvo &nbsp;·&nbsp; C = volgende auto &nbsp;·&nbsp; R = reset
+  </div>
+  <div class="mobile">
+    <b>Knoppen rechtsonder:</b> sturen · gas · rem &nbsp;|&nbsp; Bovenrechts: voertuig kiezen
+  </div>
+</div>
+
+<div id="touch">
+  <div class="row">
+    <div class="tbtn" data-key="left">◀</div>
+    <div class="tbtn" data-key="right">▶</div>
+  </div>
+  <div class="row">
+    <div class="tbtn wide" data-key="brake">REM</div>
+    <div class="tbtn wide" data-key="gas">GAS</div>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+// ---------------------------------------------------------------------------
+// Voertuigen
+// ---------------------------------------------------------------------------
+const CARS = [
+  {
+    id: 'jesko',
+    name: 'Koenigsegg Jesko Absolut',
+    spec: '531 km/u · hypercar',
+    topSpeed: 531 / 3.6,      // m/s (wereld is in "meters")
+    accel: 14.5,
+    brake: 26,
+    grip: 3.4,                // stuurhefboom / stabiliteit
+    drag: 0.32,
+    length: 4.6, width: 2.0,
+    body: '#2f6fed', roof: '#1c3f8f', stripe: '#ffd166',
+    keys: ['1']
+  },
+  {
+    id: 'aventador',
+    name: 'Lamborghini Aventador SVJ',
+    spec: '350 km/u · V12',
+    topSpeed: 350 / 3.6,
+    accel: 11.5,
+    brake: 24,
+    grip: 2.9,
+    drag: 0.42,
+    length: 4.8, width: 2.1,
+    body: '#9acd32', roof: '#5d8a1f', stripe: '#1c1c1c',
+    keys: ['2']
+  },
+  {
+    id: 'volvo',
+    name: 'Volvo V90',
+    spec: '210 km/u · stationwagen',
+    topSpeed: 210 / 3.6,
+    accel: 7.2,
+    brake: 18,
+    grip: 2.4,
+    drag: 0.55,
+    length: 4.94, width: 1.87,
+    body: '#8d99ae', roof: '#5c6675', stripe: '#2b2f36',
+    keys: ['3']
+  }
+];
+
+// ---------------------------------------------------------------------------
+// Wereld: stad gebaseerd op Leuven (Grote Markt, Naamsestraat, Diestsestraat,
+// Leuvense Vaart, R0-ring, Heverlee, Kessel-Lo, ...)
+// ---------------------------------------------------------------------------
+const WORLD = { w: 4200, h: 4200 };
+
+const COL = {
+  ground: '#3d5a3a',
+  groundAlt: '#43613f',
+  road: '#3a3f46',
+  roadLine: '#e8e3d0',
+  sidewalk: '#9a958a',
+  water: '#2c5d7c',
+  building: ['#b08968', '#a67c52', '#8d6e63', '#bc9a76', '#9c8874', '#ad8a7d'],
+  park: '#4c7a44',
+  rail: '#57534e'
+};
+
+// Wegen als segmenten {x1,y1,x2,y2,w} — een vereenvoudigd Leuvense straatplan.
+const roads = [];
+function road(x1, y1, x2, y2, w) { roads.push({ x1, y1, x2, y2, w: w || 26 }); }
+
+const CX = WORLD.w / 2, CY = WORLD.h / 2; // Grote Markt
+
+// Ring (R0) als rechthoekige ring
+road(CX - 1500, CY - 1100, CX + 1500, CY - 1100, 34); // noord
+road(CX + 1500, CY - 1100, CX + 1500, CY + 1100, 34); // oost
+road(CX + 1500, CY + 1100, CX - 1500, CY + 1100, 34); // zuid
+road(CX - 1500, CY - 1100, CX - 1500, CY + 1100, 34); // west
+// Binnenring (kleinere ring)
+road(CX - 700, CY - 520, CX + 700, CY - 520, 26);
+road(CX + 700, CY - 520, CX + 700, CY + 520, 26);
+road(CX + 700, CY + 520, CX - 700, CY + 520, 26);
+road(CX - 700, CY - 520, CX - 700, CY + 520, 26);
+
+// Radiale uitvalswegen
+road(CX, CY, CX, CY - 1100, 30);          // Noord (station / Kessel-Lo)
+road(CX, CY, CX, CY + 1100, 30);          // Zuid (Naamsestraat richting Tienen)
+road(CX, CY, CX - 1500, CY, 30);          // West (Brussel)
+road(CX, CY, CX + 1500, CY, 30);          // Oost (Tirlemont / Aarschot)
+road(CX - 700, CY - 520, CX - 1500, CY - 1100, 24); // NW (Diestsestraat)
+road(CX + 700, CY - 520, CX + 1500, CY - 1100, 24); // NO (Aarschotseweg)
+road(CX - 700, CY + 520, CX - 1500, CY + 1100, 24); // ZW (Heverlee)
+road(CX + 700, CY + 520, CX + 1500, CY + 1100, 24); // ZO (Willebroek? -> Wilsele)
+
+// Enkele binnenstraten
+road(CX - 700, CY, CX + 700, CY, 22);     // door de binnenstad
+road(CX, CY - 520, CX, CY + 520, 22);
+road(CX - 350, CY - 520, CX - 350, CY + 520, 18);
+road(CX + 350, CY - 520, CX + 350, CY + 520, 18);
+
+// Water: Leuvense Vaart (kanaal) in het zuiden + vijver in een park
+const canals = [
+  { x: CX - 1500, y: CY + 780, w: 3000, h: 90 }   // kanaal onder de stad
+];
+const ponds = [
+  { x: CX + 950, y: CY + 150, r: 130 }            // parkvijver (oost)
+];
+
+const rail = { x1: CX - 1500, y1: CY - 1450, x2: CX + 1500, y2: CY - 1450 };
+
+// Gebouwen: {x,y,w,h,rot?,label?,color?} — x,y is middelpunt.
+const buildings = [];
+function building(x, y, w, h, label, colorIdx) {
+  buildings.push({ x, y, w, h, label: label || null, color: COL.building[(colorIdx || buildings.length) % COL.building.length] });
+}
+
+// Grote Markt met stadhuis
+building(CX, CY - 60, 190, 70, 'Stadhuis', 3);                 // gotisch stadhuis
+building(CX - 210, CY + 40, 90, 60, null, 1);
+building(CX + 210, CY + 40, 90, 60, null, 2);
+building(CX, CY + 150, 120, 55, 'Grote Markt', 4);
+
+// Sint-Pieterskerk (oost van de markt)
+building(CX + 430, CY - 180, 120, 90, 'Sint-Pieterskerk', 5);
+
+// Universiteitsbibliotheek (De Waaier) — zuid van het centrum
+building(CX - 60, CY + 330, 170, 110, 'Universiteitsbibliotheek', 0);
+building(CX + 160, CY + 350, 70, 70, null, 2);
+
+// Station Noord
+building(CX + 40, CY - 1250, 260, 90, 'Station Leuven', 1);
+
+// Winkels langs Naamsestraat (zuid)
+for (let i = 0; i < 5; i++) {
+  building(CX - 120 + (i % 2) * 240, CY + 620 + i * 95, 110, 60, null, i);
+  building(CX + 120 - (i % 2) * 240, CY + 660 + i * 95, 110, 60, null, i + 2);
+}
+
+// Diestsestraat (noordwest) lintbebouwing
+for (let i = 0; i < 6; i++) {
+  const t = i / 6;
+  building(CX - 750 - t * 700, CY - 560 - t * 500, 80, 55, null, i);
+  building(CX - 700 - t * 700, CY - 470 - t * 500, 80, 55, null, i + 3);
+}
+
+// Kessel-Lo (noord) en Heverlee (zuidwest): woonwijken
+function district(cx, cy, cols, rows, dx, dy, label) {
+  for (let i = 0; i < cols; i++) {
+    for (let j = 0; j < rows; j++) {
+      if ((i + j) % 3 === 0) continue; // wat open ruimte / tuinen
+      building(cx + i * dx, cy + j * dy, 70, 50, (i === 0 && j === 0) ? label : null, i + j);
+    }
+  }
+}
+district(CX - 200, CY - 900, 5, 3, 150, 130, 'Kessel-Lo');
+district(CX - 1250, CY + 620, 4, 3, 150, 140, 'Heverlee');
+district(CX + 800, CY - 850, 4, 3, 150, 130, null);          // Wilsele-noord
+district(CX + 850, CY + 600, 4, 3, 150, 140, 'Kessel-Lo-Zuid');
+district(CX - 1250, CY - 850, 3, 3, 150, 130, null);
+
+// Parkt tuinen
+const parks = [
+  { x: CX + 950, y: CY + 150, w: 620, h: 480, label: 'Park Vander Maelen' },
+  { x: CX - 1050, y: CY + 250, w: 420, h: 380, label: 'Begijnhof' },
+  { x: CX + 1050, y: CY - 350, w: 380, h: 300, label: 'Stadiumpark' }
+];
+
+// Labels op de kaart
+const areaLabels = [
+  { x: CX, y: CY - 130, text: 'GROTE MARKT', size: 26 },
+  { x: CX, y: CY - 1330, text: 'STATION LEUVEN', size: 22 },
+  { x: CX - 950, y: CY - 950, text: 'DIESTSTRAAT', size: 20 },
+  { x: CX + 950, y: CY - 950, text: 'AARSCHOTSEWEG', size: 20 },
+  { x: CX - 1150, y: CY + 850, text: 'HEVERLEE', size: 24 },
+  { x: CX + 1050, y: CY + 850, text: 'WILSELE', size: 24 },
+  { x: CX, y: CY + 1000, text: 'NAAMSESTRAAT', size: 22 },
+  { x: CX + 1150, y: CY - 100, text: 'PARK VANDER MAELEN', size: 18 },
+  { x: CX, y: CY + 830, text: 'LEUVENSE VAART', size: 20 }
+];
+
+// ---------------------------------------------------------------------------
+// Speltoestand
+// ---------------------------------------------------------------------------
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+let VW = 0, VH = 0, DPR = 1;
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  VW = window.innerWidth; VH = window.innerHeight;
+  canvas.width = VW * DPR; canvas.height = VH * DPR;
+  canvas.style.width = VW + 'px'; canvas.style.height = VH + 'px';
+}
+window.addEventListener('resize', resize);
+resize();
+
+const keys = {};
+const carButtons = document.getElementById('carButtons');
+const carNameEl = document.getElementById('carName');
+const speedEl = document.getElementById('speed');
+
+CARS.forEach((car, i) => {
+  const btn = document.createElement('button');
+  btn.className = 'carBtn';
+  btn.innerHTML = `${i + 1}. ${car.name}<small>${car.spec}</small>`;
+  btn.addEventListener('click', () => switchCar(i));
+  carButtons.appendChild(btn);
+  car.btn = btn;
+});
+
+const player = {
+  x: CX, y: CY + 260,
+  angle: -Math.PI / 2,
+  speed: 0,
+  carIndex: 0
+};
+
+const cam = { x: player.x, y: player.y, zoom: 1 };
+let camInit = false;
+
+function switchCar(i) {
+  if (i === player.carIndex) return;
+  player.carIndex = i;
+  player.speed *= 0.4; // lichte rem bijwisselen
+  updateHud();
+}
+
+function updateHud() {
+  const car = CARS[player.carIndex];
+  carNameEl.textContent = car.name;
+  car.btn && CARS.forEach((c, i) => c.btn.classList.toggle('active', i === player.carIndex));
+}
+CARS.forEach((c, i) => { c.btn.classList.toggle('active', i === player.carIndex); });
+updateHud();
+
+window.addEventListener('keydown', (e) => {
+  keys[e.key.toLowerCase()] = true;
+  if (['1', '2', '3'].includes(e.key)) switchCar(parseInt(e.key) - 1);
+  if (e.key.toLowerCase() === 'c') switchCar((player.carIndex + 1) % CARS.length);
+  if (e.key.toLowerCase() === 'r') resetCar();
+  if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(e.key.toLowerCase())) e.preventDefault();
+});
+window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
+
+// Touch besturing
+document.querySelectorAll('#touch .tbtn').forEach(btn => {
+  const k = btn.dataset.key;
+  const on = (e) => { e.preventDefault(); keys[k] = true; };
+  const off = (e) => { e.preventDefault(); keys[k] = false; };
+  btn.addEventListener('touchstart', on, { passive: false });
+  btn.addEventListener('touchend', off, { passive: false });
+  btn.addEventListener('touchcancel', off, { passive: false });
+  btn.addEventListener('mousedown', on);
+  btn.addEventListener('mouseup', off);
+  btn.addEventListener('mouseleave', off);
+});
+
+function resetCar() {
+  player.x = CX; player.y = CY + 260;
+  player.angle = -Math.PI / 2;
+  player.speed = 0;
+}
+
+// ---------------------------------------------------------------------------
+// Fysica
+// ---------------------------------------------------------------------------
+function update(dt) {
+  const car = CARS[player.carIndex];
+  const gas = keys['w'] || keys['arrowup'] || keys['gas'];
+  const brake = keys['s'] || keys['arrowdown'] || keys['brake'];
+  const left = keys['a'] || keys['arrowleft'] || keys['left'];
+  const right = keys['d'] || keys['arrowright'] || keys['right'];
+
+  if (gas) player.speed += car.accel * dt;
+  if (brake) {
+    if (player.speed > 0.5) player.speed -= car.brake * dt;
+    else player.speed -= car.accel * 0.45 * dt; // achteruit rijden
+  }
+  // Air drag + rolweerstand
+  player.speed -= player.speed * car.drag * dt;
+  if (!gas && !brake && Math.abs(player.speed) < 0.4) player.speed = 0;
+  player.speed = Math.max(-car.topSpeed * 0.25, Math.min(car.topSpeed, player.speed));
+
+  // Sturen: hoe harder, hoe minder hookslag (maar wel richtingsstabiliteit)
+  const steerInput = (left ? 1 : 0) - (right ? 1 : 0);
+  const speedFactor = Math.min(Math.abs(player.speed) / 12, 1);
+  const highSpeedDamp = 1 / (1 + Math.abs(player.speed) / (car.topSpeed * 0.85));
+  const turnRate = car.grip * speedFactor * (0.35 + 0.65 * highSpeedDamp);
+  if (player.speed >= 0) player.angle += steerInput * turnRate * dt;
+  else player.angle -= steerInput * turnRate * dt;
+
+  player.x += Math.cos(player.angle) * player.speed * dt;
+  player.y += Math.sin(player.angle) * player.speed * dt;
+
+  // Wereldgrenzen
+  const m = 60;
+  if (player.x < m) { player.x = m; player.speed *= 0.4; }
+  if (player.x > WORLD.w - m) { player.x = WORLD.w - m; player.speed *= 0.4; }
+  if (player.y < m) { player.y = m; player.speed *= 0.4; }
+  if (player.y > WORLD.h - m) { player.y = WORLD.h - m; player.speed *= 0.4; }
+
+  // Collisie met gebouwen (eenvoudige cirkels vs rechthoeken)
+  const r = Math.max(car.length, car.width) * 0.42;
+  for (const b of buildings) {
+    const nx = Math.max(b.x - b.w / 2, Math.min(player.x, b.x + b.w / 2));
+    const ny = Math.max(b.y - b.h / 2, Math.min(player.y, b.y + b.h / 2));
+    const dx = player.x - nx, dy = player.y - ny;
+    const d2 = dx * dx + dy * dy;
+    if (d2 < r * r) {
+      const d = Math.sqrt(d2) || 0.001;
+      const push = (r - d);
+      player.x += (dx / d) * push;
+      player.y += (dy / d) * push;
+      player.speed *= -0.25; // licht terugsturen
+    }
+  }
+
+  // Water: kanaal en vijvers remmen sterk af
+  for (const c of canals) {
+    if (player.x > c.x && player.x < c.x + c.w && player.y > c.y && player.y < c.y + c.h) {
+      player.speed *= Math.pow(0.02, dt);
+    }
+  }
+  for (const p of ponds) {
+    const dx = player.x - p.x, dy = player.y - p.y;
+    if (dx * dx + dy * dy < p.r * p.r) player.speed *= Math.pow(0.02, dt);
+  }
+
+  // Camera
+  const targetZoom = 1.15 - 0.35 * Math.min(Math.abs(player.speed) / car.topSpeed, 1);
+  if (!camInit) { cam.x = player.x; cam.y = player.y; cam.zoom = targetZoom; camInit = true; }
+  const lerp = 1 - Math.pow(0.001, dt);
+  cam.x += (player.x - cam.x) * lerp;
+  cam.y += (player.y - cam.y) * lerp;
+  cam.zoom += (targetZoom - cam.zoom) * lerp;
+
+  // HUD
+  speedEl.innerHTML = `${Math.round(Math.abs(player.speed) * 3.6)} <small>km/u</small>`;
+}
+
+// ---------------------------------------------------------------------------
+// Rendering
+// ---------------------------------------------------------------------------
+function worldToScreen(x, y) {
+  return {
+    x: (x - cam.x) * cam.zoom + VW / 2,
+    y: (y - cam.y) * cam.zoom + VH / 2
+  };
+}
+
+function drawGround() {
+  ctx.fillStyle = COL.ground;
+  ctx.fillRect(0, 0, VW, VH);
+
+  // subtiele grastextuur: checker op world grid
+  const step = 420;
+  const p0 = worldToScreen(0, 0);
+  const startI = Math.max(0, Math.floor((cam.x - VW / 2 / cam.zoom) / step));
+  const endI = Math.ceil((cam.x + VW / 2 / cam.zoom) / step);
+  const startJ = Math.max(0, Math.floor((cam.y - VH / 2 / cam.zoom) / step));
+  const endJ = Math.ceil((cam.y + VH / 2 / cam.zoom) / step);
+  ctx.fillStyle = COL.groundAlt;
+  for (let i = startI; i <= endI; i++) {
+    for (let j = startJ; j <= endJ; j++) {
+      if ((i + j) % 2 === 0) continue;
+      const a = worldToScreen(i * step, j * step);
+      ctx.fillRect(a.x, a.y, step * cam.zoom + 1, step * cam.zoom + 1);
+    }
+  }
+}
+
+function drawParks() {
+  for (const p of parks) {
+    const s = worldToScreen(p.x - p.w / 2, p.y - p.h / 2);
+    ctx.fillStyle = COL.park;
+    ctx.fillRect(s.x, s.y, p.w * cam.zoom, p.h * cam.zoom);
+    // boompjes
+    ctx.fillStyle = 'rgba(20,50,20,0.55)';
+    const n = Math.floor(p.w * p.h / 26000);
+    for (let i = 0; i < n; i++) {
+      const bx = p.x - p.w / 2 + ((i * 733) % 997) / 997 * p.w;
+      const by = p.y - p.h / 2 + ((i * 415) % 991) / 991 * p.h;
+      const s2 = worldToScreen(bx, by);
+      ctx.beginPath();
+      ctx.arc(s2.x, s2.y, 9 * cam.zoom, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (p.label && cam.zoom > 0.65) {
+      const c = worldToScreen(p.x, p.y);
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.font = `${13 * cam.zoom}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.fillText(p.label, c.x, c.y);
+    }
+  }
+  // Water
+  ctx.fillStyle = COL.water;
+  for (const c of canals) {
+    const s = worldToScreen(c.x, c.y);
+    ctx.fillRect(s.x, s.y, c.w * cam.zoom, c.h * cam.zoom);
+  }
+  for (const p of ponds) {
+    const s = worldToScreen(p.x, p.y);
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, p.r * cam.zoom, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawRail() {
+  const a = worldToScreen(rail.x1, rail.y1);
+  const b = worldToScreen(rail.x2, rail.y2);
+  ctx.strokeStyle = COL.rail;
+  ctx.lineWidth = 10 * cam.zoom;
+  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  ctx.strokeStyle = '#8d8578';
+  ctx.lineWidth = 2 * cam.zoom;
+  ctx.setLineDash([14 * cam.zoom, 12 * cam.zoom]);
+  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function drawRoads() {
+  // Voetpaden (lichtere onderlaag)
+  ctx.lineCap = 'round';
+  for (const pass of [{ color: COL.sidewalk, extra: 10 }, { color: COL.road, extra: 0 }, { color: COL.roadLine, extra: 0, dash: true }]) {
+    for (const r of roads) {
+      const a = worldToScreen(r.x1, r.y1);
+      const b = worldToScreen(r.x2, r.y2);
+      ctx.strokeStyle = pass.color;
+      ctx.lineWidth = (pass.dash ? 2 : r.w + pass.extra) * cam.zoom;
+      if (pass.dash) ctx.setLineDash([26 * cam.zoom, 22 * cam.zoom]);
+      else ctx.setLineDash([]);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+  }
+  ctx.setLineDash([]);
+}
+
+function drawBuildings() {
+  for (const b of buildings) {
+    // culling
+    if (Math.abs(b.x - cam.x) > VW / 2 / cam.zoom + b.w || Math.abs(b.y - cam.y) > VH / 2 / cam.zoom + b.h) continue;
+    const s = worldToScreen(b.x - b.w / 2, b.y - b.h / 2);
+    const w = b.w * cam.zoom, h = b.h * cam.zoom;
+    // schaduw
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.fillRect(s.x + 5 * cam.zoom, s.y + 5 * cam.zoom, w, h);
+    // dak
+    ctx.fillStyle = b.color;
+    ctx.fillRect(s.x, s.y, w, h);
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(s.x, s.y, w, h);
+    // daklijn (simpel reliëf)
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillRect(s.x + 4 * cam.zoom, s.y + 4 * cam.zoom, w - 8 * cam.zoom, Math.min(10 * cam.zoom, h * 0.25));
+    if (b.label && cam.zoom > 0.55 && w > 70) {
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.font = `bold ${Math.max(10, 12 * cam.zoom)}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.fillText(b.label, s.x + w / 2, s.y + h / 2 + 4);
+    }
+  }
+  // Gebietslabels
+  if (cam.zoom > 0.5) {
+    ctx.textAlign = 'center';
+    for (const l of areaLabels) {
+      const s = worldToScreen(l.x, l.y);
+      if (s.x < -200 || s.x > VW + 200 || s.y < -60 || s.y > VH + 60) continue;
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.font = `bold ${l.size * cam.zoom}px Arial`;
+      ctx.fillText(l.text, s.x, s.y);
+    }
+  }
+}
+
+function drawCar(x, y, angle, car, isPlayer) {
+  const s = worldToScreen(x, y);
+  const L = car.length * cam.zoom * 3.2;
+  const W = car.width * cam.zoom * 3.2;
+  ctx.save();
+  ctx.translate(s.x, s.y);
+  ctx.rotate(angle + Math.PI / 2); // sprite wijst naar -y
+  // schaduw
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.fillRect(-W / 2 + 4, -L / 2 + 5, W, L);
+  // wielen
+  ctx.fillStyle = '#141414';
+  const wheelW = W * 0.22, wheelL = L * 0.18;
+  ctx.fillRect(-W / 2 - wheelW * 0.45, -L * 0.32, wheelW, wheelL);
+  ctx.fillRect(W / 2 - wheelW * 0.55, -L * 0.32, wheelW, wheelL);
+  ctx.fillRect(-W / 2 - wheelW * 0.45, L * 0.14, wheelW, wheelL);
+  ctx.fillRect(W / 2 - wheelW * 0.55, L * 0.14, wheelW, wheelL);
+  // carrosserie
+  ctx.fillStyle = car.body;
+  roundRect(-W / 2, -L / 2, W, L, W * 0.22);
+  ctx.fill();
+  // cabin / dak
+  ctx.fillStyle = car.roof;
+  roundRect(-W * 0.36, -L * 0.16, W * 0.72, L * 0.42, W * 0.16);
+  ctx.fill();
+  // ruit
+  ctx.fillStyle = 'rgba(120,180,220,0.85)';
+  roundRect(-W * 0.32, -L * 0.12, W * 0.64, L * 0.14, W * 0.1);
+  ctx.fill();
+  roundRect(-W * 0.32, L * 0.20, W * 0.64, L * 0.10, W * 0.08);
+  ctx.fill();
+  // streak / stripe
+  ctx.fillStyle = car.stripe;
+  ctx.fillRect(-W * 0.06, -L / 2 + L * 0.03, W * 0.12, L * 0.30);
+  // koplampen
+  ctx.fillStyle = '#fff6d8';
+  ctx.fillRect(-W * 0.40, -L / 2 + 2, W * 0.22, 4 * cam.zoom + 2);
+  ctx.fillRect(W * 0.18, -L / 2 + 2, W * 0.22, 4 * cam.zoom + 2);
+  // achterlichten
+  ctx.fillStyle = '#ff4d4d';
+  ctx.fillRect(-W * 0.40, L / 2 - 6, W * 0.22, 4);
+  ctx.fillRect(W * 0.18, L / 2 - 6, W * 0.22, 4);
+  ctx.restore();
+
+  if (isPlayer) {
+    ctx.fillStyle = 'rgba(255,209,102,0.9)';
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function render() {
+  drawGround();
+  drawParks();
+  drawRail();
+  drawRoads();
+  drawBuildings();
+  drawCar(player.x, player.y, player.angle, CARS[player.carIndex], true);
+
+  // Minikaart
+  drawMinimap();
+}
+
+function drawMinimap() {
+  const size = 150;
+  const scale = size / Math.max(WORLD.w, WORLD.h);
+  const mx = VW - size - 12, my = VH - size - 12;
+  ctx.save();
+  ctx.globalAlpha = 0.85;
+  ctx.fillStyle = 'rgba(10,16,22,0.8)';
+  ctx.fillRect(mx - 4, my - 4, size + 8, size + 8);
+  ctx.fillStyle = COL.ground;
+  ctx.fillRect(mx, my, size, size);
+  ctx.strokeStyle = COL.road;
+  ctx.lineWidth = 2;
+  for (const r of roads) {
+    ctx.beginPath();
+    ctx.moveTo(mx + r.x1 * scale, my + r.y1 * scale);
+    ctx.lineTo(mx + r.x2 * scale, my + r.y2 * scale);
+    ctx.stroke();
+  }
+  ctx.fillStyle = COL.water;
+  for (const c of canals) ctx.fillRect(mx + c.x * scale, my + c.y * scale, c.w * scale, c.h * scale);
+  ctx.fillStyle = 'rgba(0,0,0,0.5)';
+  for (const b of buildings) ctx.fillRect(mx + (b.x - b.w / 2) * scale, my + (b.y - b.h / 2) * scale, b.w * scale, b.h * scale);
+  // speler
+  const px = mx + player.x * scale, py = my + player.y * scale;
+  ctx.fillStyle = '#ffd166';
+  ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------------------
+// Loop
+// ---------------------------------------------------------------------------
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  update(dt);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  render();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
