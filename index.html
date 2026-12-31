@@ -54,7 +54,7 @@
 <canvas id="game"></canvas>
 <canvas id="minimap" width="130" height="130"></canvas>
 
-<div id="loading">3D motore wordt geladen…<br><small>(internetverbinding nodig voor Three.js)</small></div>
+<div id="loading">3D motore wordt geladen…</div>
 
 <div id="hud">
   <div id="carName"></div>
@@ -90,13 +90,13 @@
   setTimeout(function () {
     if (!window.__gameStarted) {
       document.getElementById('loading').innerHTML =
-        'De 3D motore kon niet laden. Controleer je internetverbinding en ververs de pagina.';
+        'De 3D motore kon niet laden. Ververs de pagina of controleer de browserconsole.';
     }
   }, 10000);
 </script>
 
 <script type="module">
-import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import * as THREE from './vendor/three.module.min.js';
 
 // ---------------------------------------------------------------------------
 // Voertuigen
@@ -473,6 +473,7 @@ function resetCar() {
   player.x = CX; player.y = CZ + 260;
   player.angle = -Math.PI / 2;
   player.speed = 0;
+  camInit = false;
 }
 
 // ---------------------------------------------------------------------------
@@ -490,40 +491,60 @@ function update(dt) {
     if (player.speed > 0.5) player.speed -= car.brake * dt;
     else player.speed -= car.accel * 0.45 * dt;
   }
-  player.speed -= player.speed * car.drag * dt;
+  if (!gas && !brake) player.speed -= player.speed * car.drag * dt;
   if (!gas && !brake && Math.abs(player.speed) < 0.4) player.speed = 0;
   player.speed = Math.max(-car.topSpeed * 0.25, Math.min(car.topSpeed, player.speed));
 
-  const steerInput = (left ? 1 : 0) - (right ? 1 : 0);
+  const steerInput = (right ? 1 : 0) - (left ? 1 : 0);
   const speedFactor = Math.min(Math.abs(player.speed) / 12, 1);
   const highSpeedDamp = 1 / (1 + Math.abs(player.speed) / (car.topSpeed * 0.85));
   const turnRate = car.grip * speedFactor * (0.35 + 0.65 * highSpeedDamp);
   if (player.speed >= 0) player.angle += steerInput * turnRate * dt;
   else player.angle -= steerInput * turnRate * dt;
 
-  player.x += Math.cos(player.angle) * player.speed * dt;
-  player.y += Math.sin(player.angle) * player.speed * dt;
+  const r = Math.max(car.length, car.width) * 0.42;
+  const steps = Math.max(1, Math.ceil(Math.abs(player.speed) * dt / (r * 0.5)));
+  const stepDt = dt / steps;
+  for (let step = 0; step < steps; step++) {
+    player.x += Math.cos(player.angle) * player.speed * stepDt;
+    player.y += Math.sin(player.angle) * player.speed * stepDt;
+
+    let collided = false;
+    for (const b of buildings) {
+      const minX = b.x - b.w / 2, maxX = b.x + b.w / 2;
+      const minZ = b.z - b.d / 2, maxZ = b.z + b.d / 2;
+      const nx = Math.max(minX, Math.min(player.x, maxX));
+      const nz = Math.max(minZ, Math.min(player.y, maxZ));
+      const dx = player.x - nx, dz = player.y - nz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= r * r) continue;
+
+      if (d2 > 0.000001) {
+        const d = Math.sqrt(d2);
+        const push = r - d;
+        player.x += (dx / d) * push;
+        player.y += (dz / d) * push;
+      } else {
+        const left = player.x - minX, right = maxX - player.x;
+        const top = player.y - minZ, bottom = maxZ - player.y;
+        const nearest = Math.min(left, right, top, bottom);
+        if (nearest === left) player.x = minX - r;
+        else if (nearest === right) player.x = maxX + r;
+        else if (nearest === top) player.y = minZ - r;
+        else player.y = maxZ + r;
+      }
+      player.speed *= -0.25;
+      collided = true;
+      break;
+    }
+    if (collided) break;
+  }
 
   const m = 60;
   if (player.x < m) { player.x = m; player.speed *= 0.4; }
   if (player.x > WORLD.w - m) { player.x = WORLD.w - m; player.speed *= 0.4; }
   if (player.y < m) { player.y = m; player.speed *= 0.4; }
   if (player.y > WORLD.h - m) { player.y = WORLD.h - m; player.speed *= 0.4; }
-
-  const r = Math.max(car.length, car.width) * 0.42;
-  for (const b of buildings) {
-    const nx = Math.max(b.x - b.w / 2, Math.min(player.x, b.x + b.w / 2));
-    const nz = Math.max(b.z - b.d / 2, Math.min(player.y, b.z + b.d / 2));
-    const dx = player.x - nx, dz = player.y - nz;
-    const d2 = dx * dx + dz * dz;
-    if (d2 < r * r) {
-      const d = Math.sqrt(d2) || 0.001;
-      const push = (r - d);
-      player.x += (dx / d) * push;
-      player.y += (dz / d) * push;
-      player.speed *= -0.25;
-    }
-  }
 
   for (const c of canals) {
     if (player.x > c.x && player.x < c.x + c.w && player.y > c.z && player.y < c.z + c.h) {
