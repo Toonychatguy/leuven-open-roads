@@ -1,6 +1,6 @@
 # Leuven Open Roads
 
-Een open-wereld browser-rijgame in een stad gebaseerd op **Leuven** (Grote Markt, Naamsestraat, Diestsestraat, Leuvense Vaart, Heverlee, Kessel-Lo, Wilsele, ...). Geen libraries of builds nodig: het hele spel staat in `index.html` (HTML5 + Canvas).
+Een open-wereld **3D** browser-rijgame in een stad gebaseerd op **Leuven** (Grote Markt, Naamsestraat, Diestsestraat, Leuvense Vaart, Heverlee, Kessel-Lo, Wilsele, ...). Het spel staat in `index.html` (HTML5 + WebGL). Three.js is lokaal meegeleverd in `vendor/`; er is geen build-stap of externe CDN nodig.
 
 ## Voertuigen
 
