@@ -3,25 +3,29 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Leuven Drive — Open World Rijgame</title>
+<title>Leuven Drive 3D — Open World Rijgame</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: #10161c; font-family: 'Segoe UI', Arial, sans-serif; }
   #game { display: block; width: 100%; height: 100%; }
+  #loading {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 18px; background: #10161c; z-index: 10; text-align: center; padding: 20px;
+  }
   #hud {
     position: fixed; top: 10px; left: 10px; color: #fff; pointer-events: none;
-    text-shadow: 0 1px 3px rgba(0,0,0,.8); user-select: none;
+    text-shadow: 0 1px 3px rgba(0,0,0,.8); user-select: none; z-index: 2;
   }
   #carName { font-size: 20px; font-weight: 700; letter-spacing: .5px; }
+  #location { font-size: 13px; opacity: .85; margin-top: 2px; }
   #speed { font-size: 34px; font-weight: 800; }
   #speed small { font-size: 14px; font-weight: 400; }
-  #hint {
-    position: fixed; bottom: 10px; left: 10px; color: #cfd8e3; font-size: 12px;
-    text-shadow: 0 1px 3px rgba(0,0,0,.8); pointer-events: none; user-select: none; line-height: 1.6;
+  #minimap {
+    position: fixed; top: 118px; left: 10px; width: 130px; height: 130px;
+    border: 2px solid rgba(255,255,255,.35); border-radius: 6px; z-index: 2;
+    background: rgba(10,16,22,.6);
   }
-  #carButtons {
-    position: fixed; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 6px;
-  }
+  #carButtons { position: fixed; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 6px; z-index: 2; }
   .carBtn {
     pointer-events: auto; cursor: pointer; border: 2px solid rgba(255,255,255,.25);
     background: rgba(10,16,22,.72); color: #fff; border-radius: 8px; padding: 7px 12px;
@@ -30,9 +34,11 @@
   .carBtn small { display: block; font-weight: 400; opacity: .75; font-size: 11px; }
   .carBtn.active { border-color: #ffd166; background: rgba(60,48,10,.85); }
   .carBtn:hover { border-color: rgba(255,255,255,.6); }
-  #touch {
-    position: fixed; bottom: 14px; right: 14px; display: none; gap: 10px; align-items: flex-end;
+  #hint {
+    position: fixed; bottom: 10px; left: 10px; color: #cfd8e3; font-size: 12px;
+    text-shadow: 0 1px 3px rgba(0,0,0,.8); pointer-events: none; user-select: none; line-height: 1.6; z-index: 2;
   }
+  #touch { position: fixed; bottom: 14px; right: 14px; display: none; gap: 10px; align-items: flex-end; z-index: 2; }
   #touch .tbtn {
     width: 64px; height: 64px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35);
     background: rgba(10,16,22,.55); color: #fff; font-size: 24px; display: flex;
@@ -46,9 +52,13 @@
 </head>
 <body>
 <canvas id="game"></canvas>
+<canvas id="minimap" width="130" height="130"></canvas>
+
+<div id="loading">3D motore wordt geladen…<br><small>(internetverbinding nodig voor Three.js)</small></div>
 
 <div id="hud">
   <div id="carName"></div>
+  <div id="location"></div>
   <div id="speed">0 <small>km/u</small></div>
 </div>
 
@@ -76,204 +86,340 @@
 </div>
 
 <script>
-'use strict';
+  window.__gameStarted = false;
+  setTimeout(function () {
+    if (!window.__gameStarted) {
+      document.getElementById('loading').innerHTML =
+        'De 3D motore kon niet laden. Controleer je internetverbinding en ververs de pagina.';
+    }
+  }, 10000);
+</script>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 
 // ---------------------------------------------------------------------------
 // Voertuigen
 // ---------------------------------------------------------------------------
 const CARS = [
   {
-    id: 'jesko',
-    name: 'Koenigsegg Jesko Absolut',
-    spec: '531 km/u · hypercar',
-    topSpeed: 531 / 3.6,      // m/s (wereld is in "meters")
-    accel: 14.5,
-    brake: 26,
-    grip: 3.4,                // stuurhefboom / stabiliteit
-    drag: 0.32,
-    length: 4.6, width: 2.0,
-    body: '#2f6fed', roof: '#1c3f8f', stripe: '#ffd166',
-    keys: ['1']
+    id: 'jesko', name: 'Koenigsegg Jesko Absolut', spec: '531 km/u · hypercar',
+    topSpeed: 531 / 3.6, accel: 14.5, brake: 26, grip: 3.4, drag: 0.32,
+    length: 4.6, width: 2.0, body: '#2f6fed', roof: '#1c3f8f', stripe: '#ffd166',
+    cabinLen: 0.38, cabinOff: -0.06
   },
   {
-    id: 'aventador',
-    name: 'Lamborghini Aventador SVJ',
-    spec: '350 km/u · V12',
-    topSpeed: 350 / 3.6,
-    accel: 11.5,
-    brake: 24,
-    grip: 2.9,
-    drag: 0.42,
-    length: 4.8, width: 2.1,
-    body: '#9acd32', roof: '#5d8a1f', stripe: '#1c1c1c',
-    keys: ['2']
+    id: 'aventador', name: 'Lamborghini Aventador SVJ', spec: '350 km/u · V12',
+    topSpeed: 350 / 3.6, accel: 11.5, brake: 24, grip: 2.9, drag: 0.42,
+    length: 4.8, width: 2.1, body: '#9acd32', roof: '#5d8a1f', stripe: '#1c1c1c',
+    cabinLen: 0.40, cabinOff: -0.04
   },
   {
-    id: 'volvo',
-    name: 'Volvo V90',
-    spec: '210 km/u · stationwagen',
-    topSpeed: 210 / 3.6,
-    accel: 7.2,
-    brake: 18,
-    grip: 2.4,
-    drag: 0.55,
-    length: 4.94, width: 1.87,
-    body: '#8d99ae', roof: '#5c6675', stripe: '#2b2f36',
-    keys: ['3']
+    id: 'volvo', name: 'Volvo V90', spec: '210 km/u · stationwagen',
+    topSpeed: 210 / 3.6, accel: 7.2, brake: 18, grip: 2.4, drag: 0.55,
+    length: 4.94, width: 1.87, body: '#8d99ae', roof: '#5c6675', stripe: '#2b2f36',
+    cabinLen: 0.58, cabinOff: 0.06
   }
 ];
 
 // ---------------------------------------------------------------------------
-// Wereld: stad gebaseerd op Leuven (Grote Markt, Naamsestraat, Diestsestraat,
-// Leuvense Vaart, R0-ring, Heverlee, Kessel-Lo, ...)
+// Wereld: stad gebaseerd op Leuven. x = oost, z = zuid, y = hoogte (meters).
 // ---------------------------------------------------------------------------
 const WORLD = { w: 4200, h: 4200 };
+const CX = WORLD.w / 2, CZ = WORLD.h / 2; // Grote Markt
 
 const COL = {
-  ground: '#3d5a3a',
-  groundAlt: '#43613f',
-  road: '#3a3f46',
-  roadLine: '#e8e3d0',
-  sidewalk: '#9a958a',
-  water: '#2c5d7c',
-  building: ['#b08968', '#a67c52', '#8d6e63', '#bc9a76', '#9c8874', '#ad8a7d'],
-  park: '#4c7a44',
-  rail: '#57534e'
+  ground: '#3d5a3a', groundAlt: '#43613f', road: '#3a3f46', roadLine: '#e8e3d0',
+  sidewalk: '#9a958a', water: '#2c5d7c', park: '#4c7a44', rail: '#57534e',
+  building: ['#b08968', '#a67c52', '#8d6e63', '#bc9a76', '#9c8874', '#ad8a7d']
 };
 
-// Wegen als segmenten {x1,y1,x2,y2,w} — een vereenvoudigd Leuvense straatplan.
 const roads = [];
-function road(x1, y1, x2, y2, w) { roads.push({ x1, y1, x2, y2, w: w || 26 }); }
+function road(x1, z1, x2, z2, w) { roads.push({ x1, z1, x2, z2, w: w || 26 }); }
 
-const CX = WORLD.w / 2, CY = WORLD.h / 2; // Grote Markt
+road(CX - 1500, CZ - 1100, CX + 1500, CZ - 1100, 34);
+road(CX + 1500, CZ - 1100, CX + 1500, CZ + 1100, 34);
+road(CX + 1500, CZ + 1100, CX - 1500, CZ + 1100, 34);
+road(CX - 1500, CZ - 1100, CX - 1500, CZ + 1100, 34);
+road(CX - 700, CZ - 520, CX + 700, CZ - 520, 26);
+road(CX + 700, CZ - 520, CX + 700, CZ + 520, 26);
+road(CX + 700, CZ + 520, CX - 700, CZ + 520, 26);
+road(CX - 700, CZ - 520, CX - 700, CZ + 520, 26);
+road(CX, CZ, CX, CZ - 1100, 30);
+road(CX, CZ, CX, CZ + 1100, 30);
+road(CX, CZ, CX - 1500, CZ, 30);
+road(CX, CZ, CX + 1500, CZ, 30);
+road(CX - 700, CZ - 520, CX - 1500, CZ - 1100, 24);
+road(CX + 700, CZ - 520, CX + 1500, CZ - 1100, 24);
+road(CX - 700, CZ + 520, CX - 1500, CZ + 1100, 24);
+road(CX + 700, CZ + 520, CX + 1500, CZ + 1100, 24);
+road(CX - 700, CZ, CX + 700, CZ, 22);
+road(CX, CZ - 520, CX, CZ + 520, 22);
+road(CX - 350, CZ - 520, CX - 350, CZ + 520, 18);
+road(CX + 350, CZ - 520, CX + 350, CZ + 520, 18);
 
-// Ring (R0) als rechthoekige ring
-road(CX - 1500, CY - 1100, CX + 1500, CY - 1100, 34); // noord
-road(CX + 1500, CY - 1100, CX + 1500, CY + 1100, 34); // oost
-road(CX + 1500, CY + 1100, CX - 1500, CY + 1100, 34); // zuid
-road(CX - 1500, CY - 1100, CX - 1500, CY + 1100, 34); // west
-// Binnenring (kleinere ring)
-road(CX - 700, CY - 520, CX + 700, CY - 520, 26);
-road(CX + 700, CY - 520, CX + 700, CY + 520, 26);
-road(CX + 700, CY + 520, CX - 700, CY + 520, 26);
-road(CX - 700, CY - 520, CX - 700, CY + 520, 26);
+const canals = [{ x: CX - 1500, z: CZ + 780, w: 3000, h: 90 }];
+const ponds = [{ x: CX + 950, z: CZ + 150, r: 130 }];
+const rail = { x1: CX - 1500, z1: CZ - 1450, x2: CX + 1500, z2: CZ - 1450 };
 
-// Radiale uitvalswegen
-road(CX, CY, CX, CY - 1100, 30);          // Noord (station / Kessel-Lo)
-road(CX, CY, CX, CY + 1100, 30);          // Zuid (Naamsestraat richting Tienen)
-road(CX, CY, CX - 1500, CY, 30);          // West (Brussel)
-road(CX, CY, CX + 1500, CY, 30);          // Oost (Tirlemont / Aarschot)
-road(CX - 700, CY - 520, CX - 1500, CY - 1100, 24); // NW (Diestsestraat)
-road(CX + 700, CY - 520, CX + 1500, CY - 1100, 24); // NO (Aarschotseweg)
-road(CX - 700, CY + 520, CX - 1500, CY + 1100, 24); // ZW (Heverlee)
-road(CX + 700, CY + 520, CX + 1500, CY + 1100, 24); // ZO (Willebroek? -> Wilsele)
-
-// Enkele binnenstraten
-road(CX - 700, CY, CX + 700, CY, 22);     // door de binnenstad
-road(CX, CY - 520, CX, CY + 520, 22);
-road(CX - 350, CY - 520, CX - 350, CY + 520, 18);
-road(CX + 350, CY - 520, CX + 350, CY + 520, 18);
-
-// Water: Leuvense Vaart (kanaal) in het zuiden + vijver in een park
-const canals = [
-  { x: CX - 1500, y: CY + 780, w: 3000, h: 90 }   // kanaal onder de stad
-];
-const ponds = [
-  { x: CX + 950, y: CY + 150, r: 130 }            // parkvijver (oost)
-];
-
-const rail = { x1: CX - 1500, y1: CY - 1450, x2: CX + 1500, y2: CY - 1450 };
-
-// Gebouwen: {x,y,w,h,rot?,label?,color?} — x,y is middelpunt.
 const buildings = [];
-function building(x, y, w, h, label, colorIdx) {
-  buildings.push({ x, y, w, h, label: label || null, color: COL.building[(colorIdx || buildings.length) % COL.building.length] });
+function building(x, z, w, d, label, colorIdx) {
+  buildings.push({ x, z, w, d, label: label || null, color: COL.building[(colorIdx || buildings.length) % COL.building.length] });
 }
 
-// Grote Markt met stadhuis
-building(CX, CY - 60, 190, 70, 'Stadhuis', 3);                 // gotisch stadhuis
-building(CX - 210, CY + 40, 90, 60, null, 1);
-building(CX + 210, CY + 40, 90, 60, null, 2);
-building(CX, CY + 150, 120, 55, 'Grote Markt', 4);
+building(CX, CZ - 60, 190, 70, 'Stadhuis', 3);
+building(CX - 210, CZ + 40, 90, 60, null, 1);
+building(CX + 210, CZ + 40, 90, 60, null, 2);
+building(CX, CZ + 150, 120, 55, 'Grote Markt', 4);
+building(CX + 430, CZ - 180, 120, 90, 'Sint-Pieterskerk', 5);
+building(CX - 60, CZ + 330, 170, 110, 'Universiteitsbibliotheek', 0);
+building(CX + 160, CZ + 350, 70, 70, null, 2);
+building(CX + 40, CZ - 1250, 260, 90, 'Station Leuven', 1);
 
-// Sint-Pieterskerk (oost van de markt)
-building(CX + 430, CY - 180, 120, 90, 'Sint-Pieterskerk', 5);
-
-// Universiteitsbibliotheek (De Waaier) — zuid van het centrum
-building(CX - 60, CY + 330, 170, 110, 'Universiteitsbibliotheek', 0);
-building(CX + 160, CY + 350, 70, 70, null, 2);
-
-// Station Noord
-building(CX + 40, CY - 1250, 260, 90, 'Station Leuven', 1);
-
-// Winkels langs Naamsestraat (zuid)
 for (let i = 0; i < 5; i++) {
-  building(CX - 120 + (i % 2) * 240, CY + 620 + i * 95, 110, 60, null, i);
-  building(CX + 120 - (i % 2) * 240, CY + 660 + i * 95, 110, 60, null, i + 2);
+  building(CX - 120 + (i % 2) * 240, CZ + 620 + i * 95, 110, 60, null, i);
+  building(CX + 120 - (i % 2) * 240, CZ + 660 + i * 95, 110, 60, null, i + 2);
 }
-
-// Diestsestraat (noordwest) lintbebouwing
 for (let i = 0; i < 6; i++) {
   const t = i / 6;
-  building(CX - 750 - t * 700, CY - 560 - t * 500, 80, 55, null, i);
-  building(CX - 700 - t * 700, CY - 470 - t * 500, 80, 55, null, i + 3);
+  building(CX - 750 - t * 700, CZ - 560 - t * 500, 80, 55, null, i);
+  building(CX - 700 - t * 700, CZ - 470 - t * 500, 80, 55, null, i + 3);
 }
-
-// Kessel-Lo (noord) en Heverlee (zuidwest): woonwijken
-function district(cx, cy, cols, rows, dx, dy, label) {
+function district(cx, cz, cols, rows, dx, dz) {
   for (let i = 0; i < cols; i++) {
     for (let j = 0; j < rows; j++) {
-      if ((i + j) % 3 === 0) continue; // wat open ruimte / tuinen
-      building(cx + i * dx, cy + j * dy, 70, 50, (i === 0 && j === 0) ? label : null, i + j);
+      if ((i + j) % 3 === 0) continue;
+      building(cx + i * dx, cz + j * dz, 70, 50, null, i + j);
     }
   }
 }
-district(CX - 200, CY - 900, 5, 3, 150, 130, 'Kessel-Lo');
-district(CX - 1250, CY + 620, 4, 3, 150, 140, 'Heverlee');
-district(CX + 800, CY - 850, 4, 3, 150, 130, null);          // Wilsele-noord
-district(CX + 850, CY + 600, 4, 3, 150, 140, 'Kessel-Lo-Zuid');
-district(CX - 1250, CY - 850, 3, 3, 150, 130, null);
+district(CX - 200, CZ - 900, 5, 3, 150, 130);
+district(CX - 1250, CZ + 620, 4, 3, 150, 140);
+district(CX + 800, CZ - 850, 4, 3, 150, 130);
+district(CX + 850, CZ + 600, 4, 3, 150, 140);
+district(CX - 1250, CZ - 850, 3, 3, 150, 130);
 
-// Parkt tuinen
 const parks = [
-  { x: CX + 950, y: CY + 150, w: 620, h: 480, label: 'Park Vander Maelen' },
-  { x: CX - 1050, y: CY + 250, w: 420, h: 380, label: 'Begijnhof' },
-  { x: CX + 1050, y: CY - 350, w: 380, h: 300, label: 'Stadiumpark' }
+  { x: CX + 950, z: CZ + 150, w: 620, h: 480 },
+  { x: CX - 1050, z: CZ + 250, w: 420, h: 380 },
+  { x: CX + 1050, z: CZ - 350, w: 380, h: 300 }
 ];
 
-// Labels op de kaart
 const areaLabels = [
-  { x: CX, y: CY - 130, text: 'GROTE MARKT', size: 26 },
-  { x: CX, y: CY - 1330, text: 'STATION LEUVEN', size: 22 },
-  { x: CX - 950, y: CY - 950, text: 'DIESTSTRAAT', size: 20 },
-  { x: CX + 950, y: CY - 950, text: 'AARSCHOTSEWEG', size: 20 },
-  { x: CX - 1150, y: CY + 850, text: 'HEVERLEE', size: 24 },
-  { x: CX + 1050, y: CY + 850, text: 'WILSELE', size: 24 },
-  { x: CX, y: CY + 1000, text: 'NAAMSESTRAAT', size: 22 },
-  { x: CX + 1150, y: CY - 100, text: 'PARK VANDER MAELEN', size: 18 },
-  { x: CX, y: CY + 830, text: 'LEUVENSE VAART', size: 20 }
+  { x: CX, z: CZ - 130, text: 'GROTE MARKT' },
+  { x: CX, z: CZ - 1330, text: 'STATION LEUVEN' },
+  { x: CX - 950, z: CZ - 950, text: 'DIESTSTRAAT' },
+  { x: CX + 950, z: CZ - 950, text: 'AARSCHOTSEWEG' },
+  { x: CX - 1150, z: CZ + 850, text: 'HEVERLEE' },
+  { x: CX + 1050, z: CZ + 850, text: 'WILSELE' },
+  { x: CX, z: CZ + 1000, text: 'NAAMSESTRAAT' },
+  { x: CX + 1150, z: CZ - 100, text: 'PARK VANDER MAELEN' },
+  { x: CX, z: CZ + 830, text: 'LEUVENSE VAART' }
 ];
 
 // ---------------------------------------------------------------------------
-// Speltoestand
+// Three.js setup
 // ---------------------------------------------------------------------------
 const canvas = document.getElementById('game');
-const ctx = canvas.getContext('2d');
-let VW = 0, VH = 0, DPR = 1;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
 
-function resize() {
-  DPR = Math.min(window.devicePixelRatio || 1, 2);
-  VW = window.innerWidth; VH = window.innerHeight;
-  canvas.width = VW * DPR; canvas.height = VH * DPR;
-  canvas.style.width = VW + 'px'; canvas.style.height = VH + 'px';
+const scene = new THREE.Scene();
+const SKY = 0xa9c6e8;
+scene.background = new THREE.Color(SKY);
+scene.fog = new THREE.Fog(SKY, 300, 950);
+
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 1600);
+
+scene.add(new THREE.HemisphereLight(0xdfeeff, 0x3d5a3a, 1.0));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(300, 500, 150);
+scene.add(sun);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ---------------------------------------------------------------------------
+// Grondtextuur: het complete Leuvense plattegrond op een canvas
+// ---------------------------------------------------------------------------
+const MAP_SIZE = 2048;
+const mapCanvas = document.createElement('canvas');
+mapCanvas.width = mapCanvas.height = MAP_SIZE;
+const mctx = mapCanvas.getContext('2d');
+const MS = MAP_SIZE / WORLD.w; // pixels per meter
+
+function mx(x) { return x * MS; }
+function mz(z) { return z * MS; }
+
+mctx.fillStyle = COL.ground;
+mctx.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
+mctx.fillStyle = COL.groundAlt;
+for (let i = 0; i < WORLD.w / 420; i++) {
+  for (let j = 0; j < WORLD.h / 420; j++) {
+    if ((i + j) % 2 === 0) continue;
+    mctx.fillRect(i * 420 * MS, j * 420 * MS, 420 * MS + 1, 420 * MS + 1);
+  }
 }
-window.addEventListener('resize', resize);
-resize();
 
+for (const p of parks) {
+  mctx.fillStyle = COL.park;
+  mctx.fillRect(mx(p.x - p.w / 2), mz(p.z - p.h / 2), p.w * MS, p.h * MS);
+  mctx.fillStyle = 'rgba(20,50,20,0.55)';
+  const n = Math.floor(p.w * p.h / 26000);
+  for (let i = 0; i < n; i++) {
+    const bx = p.x - p.w / 2 + ((i * 733) % 997) / 997 * p.w;
+    const bz = p.z - p.h / 2 + ((i * 415) % 991) / 991 * p.h;
+    mctx.beginPath();
+    mctx.arc(mx(bx), mz(bz), Math.max(2, 9 * MS), 0, Math.PI * 2);
+    mctx.fill();
+  }
+}
+
+mctx.fillStyle = COL.water;
+for (const c of canals) mctx.fillRect(mx(c.x), mz(c.z), c.w * MS, c.h * MS);
+for (const p of ponds) {
+  mctx.beginPath();
+  mctx.arc(mx(p.x), mz(p.z), p.r * MS, 0, Math.PI * 2);
+  mctx.fill();
+}
+
+mctx.strokeStyle = COL.rail;
+mctx.lineWidth = Math.max(2, 10 * MS);
+mctx.beginPath(); mctx.moveTo(mx(rail.x1), mz(rail.z1)); mctx.lineTo(mx(rail.x2), mz(rail.z2)); mctx.stroke();
+mctx.strokeStyle = '#8d8578';
+mctx.lineWidth = 1.5;
+mctx.setLineDash([6, 5]);
+mctx.beginPath(); mctx.moveTo(mx(rail.x1), mz(rail.z1)); mctx.lineTo(mx(rail.x2), mz(rail.z2)); mctx.stroke();
+mctx.setLineDash([]);
+
+mctx.lineCap = 'round';
+for (const pass of [
+  { color: COL.sidewalk, extra: 10, dash: false },
+  { color: COL.road, extra: 0, dash: false },
+  { color: COL.roadLine, extra: 0, dash: true }
+]) {
+  for (const r of roads) {
+    mctx.strokeStyle = pass.color;
+    mctx.lineWidth = pass.dash ? 1.6 : (r.w + pass.extra) * MS;
+    mctx.setLineDash(pass.dash ? [10, 8] : []);
+    mctx.beginPath();
+    mctx.moveTo(mx(r.x1), mz(r.z1));
+    mctx.lineTo(mx(r.x2), mz(r.z2));
+    mctx.stroke();
+  }
+}
+mctx.setLineDash([]);
+
+for (const b of buildings) {
+  mctx.fillStyle = 'rgba(0,0,0,0.35)';
+  mctx.fillRect(mx(b.x - b.w / 2) - 2, mz(b.z - b.d / 2) - 2, b.w * MS + 4, b.d * MS + 4);
+}
+
+mctx.textAlign = 'center';
+mctx.fillStyle = 'rgba(255,255,255,0.55)';
+for (const l of areaLabels) {
+  mctx.font = 'bold 20px Arial';
+  mctx.fillText(l.text, mx(l.x), mz(l.z));
+}
+
+const groundTexture = new THREE.CanvasTexture(mapCanvas);
+groundTexture.colorSpace = THREE.SRGBColorSpace;
+groundTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(WORLD.w, WORLD.h),
+  new THREE.MeshLambertMaterial({ map: groundTexture })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.position.set(CX, 0, CZ);
+scene.add(ground);
+
+// ---------------------------------------------------------------------------
+// 3D-gebouwen
+// ---------------------------------------------------------------------------
+function buildingHeight(b) {
+  if (b.label === 'Stadhuis') return 30;
+  if (b.label === 'Sint-Pieterskerk') return 26;
+  if (b.label === 'Universiteitsbibliotheek') return 20;
+  if (b.label === 'Station Leuven') return 12;
+  return 8 + ((buildings.indexOf(b) * 37) % 15);
+}
+
+for (const b of buildings) {
+  const h = buildingHeight(b);
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(b.w, h, b.d),
+    new THREE.MeshLambertMaterial({ color: b.color })
+  );
+  mesh.position.set(b.x, h / 2, b.z);
+  scene.add(mesh);
+}
+
+// ---------------------------------------------------------------------------
+// 3D-voertuigen (low-poly, gebouwd uit boxes)
+// ---------------------------------------------------------------------------
+function box(group, w, h, d, color, x, y, z) {
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(w, h, d),
+    new THREE.MeshLambertMaterial({ color })
+  );
+  mesh.position.set(x, y, z);
+  group.add(mesh);
+  return mesh;
+}
+
+function createCar(car) {
+  const g = new THREE.Group();
+  const L = car.length, W = car.width;
+  const glass = '#22334a';
+
+  box(g, W, 0.55, L, car.body, 0, 0.625, 0);                       // carrosserie
+  box(g, W * 0.82, 0.5, L * car.cabinLen, glass, 0, 1.15, L * car.cabinOff); // cabine/ruiten
+  box(g, W * 0.8, 0.08, L * car.cabinLen * 0.9, car.roof, 0, 1.44, L * car.cabinOff); // dak
+  box(g, 0.25, 0.03, L * 0.85, car.stripe, 0, 0.91, 0);            // streak
+
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      box(g, 0.28, 0.66, 0.66, '#141414', sx * W / 2, 0.33, sz * L * 0.32); // wielen
+    }
+    box(g, W * 0.22, 0.12, 0.08, '#fff6d8', sx * W * 0.28, 0.7, L / 2);     // koplampen
+    box(g, W * 0.22, 0.12, 0.08, '#ff4d4d', sx * W * 0.28, 0.7, -L / 2);    // achterlichten
+  }
+
+  const shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(W * 0.85, 24),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.02;
+  g.add(shadow);
+
+  return g;
+}
+
+const carGroups = CARS.map(createCar);
+carGroups.forEach(g => { g.visible = false; scene.add(g); });
+
+// ---------------------------------------------------------------------------
+// Speltoestand en besturing
+// ---------------------------------------------------------------------------
 const keys = {};
 const carButtons = document.getElementById('carButtons');
 const carNameEl = document.getElementById('carName');
+const locationEl = document.getElementById('location');
 const speedEl = document.getElementById('speed');
+const minimap = document.getElementById('minimap');
+const miniCtx = minimap.getContext('2d');
+
+const player = { x: CX, y: CZ + 260, angle: -Math.PI / 2, speed: 0, carIndex: 0 };
+
+const camPos = new THREE.Vector3();
+const camTarget = new THREE.Vector3();
+let camInit = false;
 
 CARS.forEach((car, i) => {
   const btn = document.createElement('button');
@@ -284,29 +430,22 @@ CARS.forEach((car, i) => {
   car.btn = btn;
 });
 
-const player = {
-  x: CX, y: CY + 260,
-  angle: -Math.PI / 2,
-  speed: 0,
-  carIndex: 0
-};
-
-const cam = { x: player.x, y: player.y, zoom: 1 };
-let camInit = false;
-
 function switchCar(i) {
   if (i === player.carIndex) return;
+  carGroups[player.carIndex].visible = false;
   player.carIndex = i;
-  player.speed *= 0.4; // lichte rem bijwisselen
+  carGroups[i].visible = true;
+  player.speed *= 0.4;
   updateHud();
 }
 
 function updateHud() {
   const car = CARS[player.carIndex];
   carNameEl.textContent = car.name;
-  car.btn && CARS.forEach((c, i) => c.btn.classList.toggle('active', i === player.carIndex));
+  CARS.forEach((c, i) => c.btn.classList.toggle('active', i === player.carIndex));
 }
-CARS.forEach((c, i) => { c.btn.classList.toggle('active', i === player.carIndex); });
+
+carGroups[0].visible = true;
 updateHud();
 
 window.addEventListener('keydown', (e) => {
@@ -318,7 +457,6 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
 
-// Touch besturing
 document.querySelectorAll('#touch .tbtn').forEach(btn => {
   const k = btn.dataset.key;
   const on = (e) => { e.preventDefault(); keys[k] = true; };
@@ -332,13 +470,13 @@ document.querySelectorAll('#touch .tbtn').forEach(btn => {
 });
 
 function resetCar() {
-  player.x = CX; player.y = CY + 260;
+  player.x = CX; player.y = CZ + 260;
   player.angle = -Math.PI / 2;
   player.speed = 0;
 }
 
 // ---------------------------------------------------------------------------
-// Fysica
+// Fysica (hetzelfde als de 2D-versie)
 // ---------------------------------------------------------------------------
 function update(dt) {
   const car = CARS[player.carIndex];
@@ -350,14 +488,12 @@ function update(dt) {
   if (gas) player.speed += car.accel * dt;
   if (brake) {
     if (player.speed > 0.5) player.speed -= car.brake * dt;
-    else player.speed -= car.accel * 0.45 * dt; // achteruit rijden
+    else player.speed -= car.accel * 0.45 * dt;
   }
-  // Air drag + rolweerstand
   player.speed -= player.speed * car.drag * dt;
   if (!gas && !brake && Math.abs(player.speed) < 0.4) player.speed = 0;
   player.speed = Math.max(-car.topSpeed * 0.25, Math.min(car.topSpeed, player.speed));
 
-  // Sturen: hoe harder, hoe minder hookslag (maar wel richtingsstabiliteit)
   const steerInput = (left ? 1 : 0) - (right ? 1 : 0);
   const speedFactor = Math.min(Math.abs(player.speed) / 12, 1);
   const highSpeedDamp = 1 / (1 + Math.abs(player.speed) / (car.topSpeed * 0.85));
@@ -368,290 +504,90 @@ function update(dt) {
   player.x += Math.cos(player.angle) * player.speed * dt;
   player.y += Math.sin(player.angle) * player.speed * dt;
 
-  // Wereldgrenzen
   const m = 60;
   if (player.x < m) { player.x = m; player.speed *= 0.4; }
   if (player.x > WORLD.w - m) { player.x = WORLD.w - m; player.speed *= 0.4; }
   if (player.y < m) { player.y = m; player.speed *= 0.4; }
   if (player.y > WORLD.h - m) { player.y = WORLD.h - m; player.speed *= 0.4; }
 
-  // Collisie met gebouwen (eenvoudige cirkels vs rechthoeken)
   const r = Math.max(car.length, car.width) * 0.42;
   for (const b of buildings) {
     const nx = Math.max(b.x - b.w / 2, Math.min(player.x, b.x + b.w / 2));
-    const ny = Math.max(b.y - b.h / 2, Math.min(player.y, b.y + b.h / 2));
-    const dx = player.x - nx, dy = player.y - ny;
-    const d2 = dx * dx + dy * dy;
+    const nz = Math.max(b.z - b.d / 2, Math.min(player.y, b.z + b.d / 2));
+    const dx = player.x - nx, dz = player.y - nz;
+    const d2 = dx * dx + dz * dz;
     if (d2 < r * r) {
       const d = Math.sqrt(d2) || 0.001;
       const push = (r - d);
       player.x += (dx / d) * push;
-      player.y += (dy / d) * push;
-      player.speed *= -0.25; // licht terugsturen
+      player.y += (dz / d) * push;
+      player.speed *= -0.25;
     }
   }
 
-  // Water: kanaal en vijvers remmen sterk af
   for (const c of canals) {
-    if (player.x > c.x && player.x < c.x + c.w && player.y > c.y && player.y < c.y + c.h) {
+    if (player.x > c.x && player.x < c.x + c.w && player.y > c.z && player.y < c.z + c.h) {
       player.speed *= Math.pow(0.02, dt);
     }
   }
   for (const p of ponds) {
-    const dx = player.x - p.x, dy = player.y - p.y;
-    if (dx * dx + dy * dy < p.r * p.r) player.speed *= Math.pow(0.02, dt);
+    const dx = player.x - p.x, dz = player.y - p.z;
+    if (dx * dx + dz * dz < p.r * p.r) player.speed *= Math.pow(0.02, dt);
   }
 
-  // Camera
-  const targetZoom = 1.15 - 0.35 * Math.min(Math.abs(player.speed) / car.topSpeed, 1);
-  if (!camInit) { cam.x = player.x; cam.y = player.y; cam.zoom = targetZoom; camInit = true; }
-  const lerp = 1 - Math.pow(0.001, dt);
-  cam.x += (player.x - cam.x) * lerp;
-  cam.y += (player.y - cam.y) * lerp;
-  cam.zoom += (targetZoom - cam.zoom) * lerp;
+  // Voertuig in de 3D-wereld plaatsen: voorzijde wijst langs +z in lokaal ruimte.
+  const group = carGroups[player.carIndex];
+  group.position.set(player.x, 0, player.y);
+  group.rotation.y = Math.PI / 2 - player.angle;
 
-  // HUD
+  // Chase-camera
+  const fx = Math.cos(player.angle), fz = Math.sin(player.angle);
+  const sf = Math.min(Math.abs(player.speed) / car.topSpeed, 1);
+  const dist = 9 + 5 * sf;
+  const height = 3.4 + 1.6 * sf;
+  const desiredX = player.x - fx * dist;
+  const desiredZ = player.y - fz * dist;
+  const desiredTX = player.x + fx * 5;
+  const desiredTZ = player.y + fz * 5;
+  if (!camInit) {
+    camPos.set(desiredX, height, desiredZ);
+    camTarget.set(desiredTX, 1.2, desiredTZ);
+    camInit = true;
+  }
+  const lerp = 1 - Math.exp(-dt * 4);
+  camPos.x += (desiredX - camPos.x) * lerp;
+  camPos.y += (height - camPos.y) * lerp;
+  camPos.z += (desiredZ - camPos.z) * lerp;
+  camTarget.x += (desiredTX - camTarget.x) * lerp;
+  camTarget.y += (1.2 - camTarget.y) * lerp;
+  camTarget.z += (desiredTZ - camTarget.z) * lerp;
+  camera.position.copy(camPos);
+  camera.lookAt(camTarget);
+
   speedEl.innerHTML = `${Math.round(Math.abs(player.speed) * 3.6)} <small>km/u</small>`;
+
+  let loc = 'Leuven';
+  let best = 350;
+  for (const l of areaLabels) {
+    const d = Math.hypot(player.x - l.x, player.y - l.z);
+    if (d < best) { best = d; loc = l.text; }
+  }
+  locationEl.textContent = loc;
 }
 
 // ---------------------------------------------------------------------------
-// Rendering
+// Minikaart (2D-overlay op de gegenereerde plattegrond)
 // ---------------------------------------------------------------------------
-function worldToScreen(x, y) {
-  return {
-    x: (x - cam.x) * cam.zoom + VW / 2,
-    y: (y - cam.y) * cam.zoom + VH / 2
-  };
-}
-
-function drawGround() {
-  ctx.fillStyle = COL.ground;
-  ctx.fillRect(0, 0, VW, VH);
-
-  // subtiele grastextuur: checker op world grid
-  const step = 420;
-  const p0 = worldToScreen(0, 0);
-  const startI = Math.max(0, Math.floor((cam.x - VW / 2 / cam.zoom) / step));
-  const endI = Math.ceil((cam.x + VW / 2 / cam.zoom) / step);
-  const startJ = Math.max(0, Math.floor((cam.y - VH / 2 / cam.zoom) / step));
-  const endJ = Math.ceil((cam.y + VH / 2 / cam.zoom) / step);
-  ctx.fillStyle = COL.groundAlt;
-  for (let i = startI; i <= endI; i++) {
-    for (let j = startJ; j <= endJ; j++) {
-      if ((i + j) % 2 === 0) continue;
-      const a = worldToScreen(i * step, j * step);
-      ctx.fillRect(a.x, a.y, step * cam.zoom + 1, step * cam.zoom + 1);
-    }
-  }
-}
-
-function drawParks() {
-  for (const p of parks) {
-    const s = worldToScreen(p.x - p.w / 2, p.y - p.h / 2);
-    ctx.fillStyle = COL.park;
-    ctx.fillRect(s.x, s.y, p.w * cam.zoom, p.h * cam.zoom);
-    // boompjes
-    ctx.fillStyle = 'rgba(20,50,20,0.55)';
-    const n = Math.floor(p.w * p.h / 26000);
-    for (let i = 0; i < n; i++) {
-      const bx = p.x - p.w / 2 + ((i * 733) % 997) / 997 * p.w;
-      const by = p.y - p.h / 2 + ((i * 415) % 991) / 991 * p.h;
-      const s2 = worldToScreen(bx, by);
-      ctx.beginPath();
-      ctx.arc(s2.x, s2.y, 9 * cam.zoom, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    if (p.label && cam.zoom > 0.65) {
-      const c = worldToScreen(p.x, p.y);
-      ctx.fillStyle = 'rgba(255,255,255,0.65)';
-      ctx.font = `${13 * cam.zoom}px Arial`;
-      ctx.textAlign = 'center';
-      ctx.fillText(p.label, c.x, c.y);
-    }
-  }
-  // Water
-  ctx.fillStyle = COL.water;
-  for (const c of canals) {
-    const s = worldToScreen(c.x, c.y);
-    ctx.fillRect(s.x, s.y, c.w * cam.zoom, c.h * cam.zoom);
-  }
-  for (const p of ponds) {
-    const s = worldToScreen(p.x, p.y);
-    ctx.beginPath();
-    ctx.arc(s.x, s.y, p.r * cam.zoom, 0, Math.PI * 2);
-    ctx.fill();
-  }
-}
-
-function drawRail() {
-  const a = worldToScreen(rail.x1, rail.y1);
-  const b = worldToScreen(rail.x2, rail.y2);
-  ctx.strokeStyle = COL.rail;
-  ctx.lineWidth = 10 * cam.zoom;
-  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-  ctx.strokeStyle = '#8d8578';
-  ctx.lineWidth = 2 * cam.zoom;
-  ctx.setLineDash([14 * cam.zoom, 12 * cam.zoom]);
-  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-  ctx.setLineDash([]);
-}
-
-function drawRoads() {
-  // Voetpaden (lichtere onderlaag)
-  ctx.lineCap = 'round';
-  for (const pass of [{ color: COL.sidewalk, extra: 10 }, { color: COL.road, extra: 0 }, { color: COL.roadLine, extra: 0, dash: true }]) {
-    for (const r of roads) {
-      const a = worldToScreen(r.x1, r.y1);
-      const b = worldToScreen(r.x2, r.y2);
-      ctx.strokeStyle = pass.color;
-      ctx.lineWidth = (pass.dash ? 2 : r.w + pass.extra) * cam.zoom;
-      if (pass.dash) ctx.setLineDash([26 * cam.zoom, 22 * cam.zoom]);
-      else ctx.setLineDash([]);
-      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-    }
-  }
-  ctx.setLineDash([]);
-}
-
-function drawBuildings() {
-  for (const b of buildings) {
-    // culling
-    if (Math.abs(b.x - cam.x) > VW / 2 / cam.zoom + b.w || Math.abs(b.y - cam.y) > VH / 2 / cam.zoom + b.h) continue;
-    const s = worldToScreen(b.x - b.w / 2, b.y - b.h / 2);
-    const w = b.w * cam.zoom, h = b.h * cam.zoom;
-    // schaduw
-    ctx.fillStyle = 'rgba(0,0,0,0.28)';
-    ctx.fillRect(s.x + 5 * cam.zoom, s.y + 5 * cam.zoom, w, h);
-    // dak
-    ctx.fillStyle = b.color;
-    ctx.fillRect(s.x, s.y, w, h);
-    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(s.x, s.y, w, h);
-    // daklijn (simpel reliëf)
-    ctx.fillStyle = 'rgba(255,255,255,0.12)';
-    ctx.fillRect(s.x + 4 * cam.zoom, s.y + 4 * cam.zoom, w - 8 * cam.zoom, Math.min(10 * cam.zoom, h * 0.25));
-    if (b.label && cam.zoom > 0.55 && w > 70) {
-      ctx.fillStyle = 'rgba(255,255,255,0.85)';
-      ctx.font = `bold ${Math.max(10, 12 * cam.zoom)}px Arial`;
-      ctx.textAlign = 'center';
-      ctx.fillText(b.label, s.x + w / 2, s.y + h / 2 + 4);
-    }
-  }
-  // Gebietslabels
-  if (cam.zoom > 0.5) {
-    ctx.textAlign = 'center';
-    for (const l of areaLabels) {
-      const s = worldToScreen(l.x, l.y);
-      if (s.x < -200 || s.x > VW + 200 || s.y < -60 || s.y > VH + 60) continue;
-      ctx.fillStyle = 'rgba(255,255,255,0.5)';
-      ctx.font = `bold ${l.size * cam.zoom}px Arial`;
-      ctx.fillText(l.text, s.x, s.y);
-    }
-  }
-}
-
-function drawCar(x, y, angle, car, isPlayer) {
-  const s = worldToScreen(x, y);
-  const L = car.length * cam.zoom * 3.2;
-  const W = car.width * cam.zoom * 3.2;
-  ctx.save();
-  ctx.translate(s.x, s.y);
-  ctx.rotate(angle + Math.PI / 2); // sprite wijst naar -y
-  // schaduw
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
-  ctx.fillRect(-W / 2 + 4, -L / 2 + 5, W, L);
-  // wielen
-  ctx.fillStyle = '#141414';
-  const wheelW = W * 0.22, wheelL = L * 0.18;
-  ctx.fillRect(-W / 2 - wheelW * 0.45, -L * 0.32, wheelW, wheelL);
-  ctx.fillRect(W / 2 - wheelW * 0.55, -L * 0.32, wheelW, wheelL);
-  ctx.fillRect(-W / 2 - wheelW * 0.45, L * 0.14, wheelW, wheelL);
-  ctx.fillRect(W / 2 - wheelW * 0.55, L * 0.14, wheelW, wheelL);
-  // carrosserie
-  ctx.fillStyle = car.body;
-  roundRect(-W / 2, -L / 2, W, L, W * 0.22);
-  ctx.fill();
-  // cabin / dak
-  ctx.fillStyle = car.roof;
-  roundRect(-W * 0.36, -L * 0.16, W * 0.72, L * 0.42, W * 0.16);
-  ctx.fill();
-  // ruit
-  ctx.fillStyle = 'rgba(120,180,220,0.85)';
-  roundRect(-W * 0.32, -L * 0.12, W * 0.64, L * 0.14, W * 0.1);
-  ctx.fill();
-  roundRect(-W * 0.32, L * 0.20, W * 0.64, L * 0.10, W * 0.08);
-  ctx.fill();
-  // streak / stripe
-  ctx.fillStyle = car.stripe;
-  ctx.fillRect(-W * 0.06, -L / 2 + L * 0.03, W * 0.12, L * 0.30);
-  // koplampen
-  ctx.fillStyle = '#fff6d8';
-  ctx.fillRect(-W * 0.40, -L / 2 + 2, W * 0.22, 4 * cam.zoom + 2);
-  ctx.fillRect(W * 0.18, -L / 2 + 2, W * 0.22, 4 * cam.zoom + 2);
-  // achterlichten
-  ctx.fillStyle = '#ff4d4d';
-  ctx.fillRect(-W * 0.40, L / 2 - 6, W * 0.22, 4);
-  ctx.fillRect(W * 0.18, L / 2 - 6, W * 0.22, 4);
-  ctx.restore();
-
-  if (isPlayer) {
-    ctx.fillStyle = 'rgba(255,209,102,0.9)';
-    ctx.beginPath();
-    ctx.arc(s.x, s.y, 3.5, 0, Math.PI * 2);
-    ctx.fill();
-  }
-}
-
-function roundRect(x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
-
-function render() {
-  drawGround();
-  drawParks();
-  drawRail();
-  drawRoads();
-  drawBuildings();
-  drawCar(player.x, player.y, player.angle, CARS[player.carIndex], true);
-
-  // Minikaart
-  drawMinimap();
-}
-
 function drawMinimap() {
-  const size = 150;
-  const scale = size / Math.max(WORLD.w, WORLD.h);
-  const mx = VW - size - 12, my = VH - size - 12;
-  ctx.save();
-  ctx.globalAlpha = 0.85;
-  ctx.fillStyle = 'rgba(10,16,22,0.8)';
-  ctx.fillRect(mx - 4, my - 4, size + 8, size + 8);
-  ctx.fillStyle = COL.ground;
-  ctx.fillRect(mx, my, size, size);
-  ctx.strokeStyle = COL.road;
-  ctx.lineWidth = 2;
-  for (const r of roads) {
-    ctx.beginPath();
-    ctx.moveTo(mx + r.x1 * scale, my + r.y1 * scale);
-    ctx.lineTo(mx + r.x2 * scale, my + r.y2 * scale);
-    ctx.stroke();
-  }
-  ctx.fillStyle = COL.water;
-  for (const c of canals) ctx.fillRect(mx + c.x * scale, my + c.y * scale, c.w * scale, c.h * scale);
-  ctx.fillStyle = 'rgba(0,0,0,0.5)';
-  for (const b of buildings) ctx.fillRect(mx + (b.x - b.w / 2) * scale, my + (b.y - b.h / 2) * scale, b.w * scale, b.h * scale);
-  // speler
-  const px = mx + player.x * scale, py = my + player.y * scale;
-  ctx.fillStyle = '#ffd166';
-  ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
+  const S = minimap.width;
+  miniCtx.clearRect(0, 0, S, S);
+  miniCtx.drawImage(mapCanvas, 0, 0, S, S);
+  const px = player.x / WORLD.w * S;
+  const py = player.y / WORLD.h * S;
+  miniCtx.fillStyle = '#ffd166';
+  miniCtx.beginPath();
+  miniCtx.arc(px, py, 4, 0, Math.PI * 2);
+  miniCtx.fill();
 }
 
 // ---------------------------------------------------------------------------
@@ -662,10 +598,13 @@ function loop(now) {
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
   update(dt);
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  render();
+  renderer.render(scene, camera);
+  drawMinimap();
   requestAnimationFrame(loop);
 }
+
+window.__gameStarted = true;
+document.getElementById('loading').style.display = 'none';
 requestAnimationFrame(loop);
 </script>
 </body>
