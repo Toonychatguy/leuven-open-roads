@@ -448,7 +448,7 @@ function createJesko(scene) {
         const angle = (i / segments) * Math.PI * 2;
         vertices.push(
           Math.cos(angle) * width,
-          centerY + Math.sin(angle) * height,
+          Math.max(centerY + Math.sin(angle) * height, 0.12),
           z
         );
       }
@@ -460,8 +460,20 @@ function createJesko(scene) {
         const b = j * segments + (i + 1) % segments;
         const c = (j + 1) * segments + i;
         const d = (j + 1) * segments + (i + 1) % segments;
-        indices.push(a, b, c, b, d, c);
+        indices.push(a, c, b, b, c, d);
       }
+    }
+
+    const frontCenter = vertices.length / 3;
+    vertices.push(0, sections[0][3], sections[0][0]);
+    const rearCenter = vertices.length / 3;
+    const lastSection = sections[sections.length - 1];
+    vertices.push(0, lastSection[3], lastSection[0]);
+    const rearStart = (sections.length - 1) * segments;
+    for (let i = 0; i < segments; i++) {
+      const next = (i + 1) % segments;
+      indices.push(frontCenter, i, next);
+      indices.push(rearCenter, rearStart + next, rearStart + i);
     }
 
     const geometry = new THREE.BufferGeometry();
@@ -644,7 +656,7 @@ function createLamborghini(scene) {
         const angle = i / segments * Math.PI * 2;
         vertices.push(
           Math.cos(angle) * width,
-          centerY + Math.sin(angle) * height,
+          Math.max(centerY + Math.sin(angle) * height, 0.12),
           z
         );
       }
@@ -656,8 +668,20 @@ function createLamborghini(scene) {
         const b = j * segments + (i + 1) % segments;
         const c = (j + 1) * segments + i;
         const d = (j + 1) * segments + (i + 1) % segments;
-        indices.push(a, b, c, b, d, c);
+        indices.push(a, c, b, b, c, d);
       }
+    }
+
+    const frontCenter = vertices.length / 3;
+    vertices.push(0, sections[0][3], sections[0][0]);
+    const rearCenter = vertices.length / 3;
+    const lastSection = sections[sections.length - 1];
+    vertices.push(0, lastSection[3], lastSection[0]);
+    const rearStart = (sections.length - 1) * segments;
+    for (let i = 0; i < segments; i++) {
+      const next = (i + 1) % segments;
+      indices.push(frontCenter, i, next);
+      indices.push(rearCenter, rearStart + next, rearStart + i);
     }
 
     const geometry = new THREE.BufferGeometry();
@@ -843,7 +867,7 @@ function createVolvoV90(scene) {
         const angle = 2 * Math.PI * i / segments;
         vertices.push(
           Math.cos(angle) * width,
-          centerY + Math.sin(angle) * height,
+          Math.max(centerY + Math.sin(angle) * height, 0.12),
           z
         );
       }
@@ -855,8 +879,20 @@ function createVolvoV90(scene) {
         const b = j * segments + (i + 1) % segments;
         const c = (j + 1) * segments + i;
         const d = (j + 1) * segments + (i + 1) % segments;
-        indices.push(a, b, c, b, d, c);
+        indices.push(a, c, b, b, c, d);
       }
+    }
+
+    const frontCenter = vertices.length / 3;
+    vertices.push(0, sections[0][3], sections[0][0]);
+    const rearCenter = vertices.length / 3;
+    const lastSection = sections[sections.length - 1];
+    vertices.push(0, lastSection[3], lastSection[0]);
+    const rearStart = (sections.length - 1) * segments;
+    for (let i = 0; i < segments; i++) {
+      const next = (i + 1) % segments;
+      indices.push(frontCenter, i, next);
+      indices.push(rearCenter, rearStart + next, rearStart + i);
     }
 
     const geometry = new THREE.BufferGeometry();
@@ -1007,7 +1043,12 @@ function createVolvoV90(scene) {
 }
 
 const carGroups = [createJesko(scene), createLamborghini(scene), createVolvoV90(scene)];
-carGroups.forEach(g => { g.visible = false; });
+carGroups.forEach(g => {
+  g.updateMatrixWorld(true);
+  g.userData.groundOffset = -new THREE.Box3().setFromObject(g).min.y;
+  g.position.y = g.userData.groundOffset;
+  g.visible = false;
+});
 
 // ---------------------------------------------------------------------------
 // Speltoestand en besturing
@@ -1163,7 +1204,7 @@ function update(dt) {
 
   // Voertuig in de 3D-wereld plaatsen: voorzijde wijst langs +z in lokaal ruimte.
   const group = carGroups[player.carIndex];
-  group.position.set(player.x, 0, player.y);
+  group.position.set(player.x, group.userData.groundOffset || 0, player.y);
   group.rotation.y = Math.PI / 2 - player.angle;
 
   // Chase-camera
