@@ -38,6 +38,13 @@
     position: fixed; bottom: 10px; left: 10px; color: #cfd8e3; font-size: 12px;
     text-shadow: 0 1px 3px rgba(0,0,0,.8); pointer-events: none; user-select: none; line-height: 1.6; z-index: 2;
   }
+  #osm-attribution {
+    position: fixed; right: 10px; bottom: 10px; z-index: 3;
+    max-width: calc(100vw - 20px);
+    padding: 4px 8px; border-radius: 4px;
+    background: rgba(10,16,22,.72); color: #fff; font-size: 11px;
+  }
+  #osm-attribution a { color: #fff; }
   #touch { position: fixed; bottom: 14px; right: 14px; display: none; gap: 10px; align-items: flex-end; z-index: 2; }
   #touch .tbtn {
     width: 64px; height: 64px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35);
@@ -46,7 +53,11 @@
   }
   #touch .tbtn.wide { width: 76px; height: 76px; }
   #touch .row { display: flex; gap: 10px; }
-  @media (pointer: coarse) { #touch { display: flex; } #hint .desktop { display: none; } }
+  @media (pointer: coarse) {
+    #touch { display: flex; }
+    #hint .desktop { display: none; }
+    #osm-attribution { bottom: 190px; font-size: 10px; }
+  }
   @media (pointer: fine) { #hint .mobile { display: none; } }
 </style>
 </head>
@@ -72,6 +83,13 @@
   <div class="mobile">
     <b>Knoppen rechtsonder:</b> sturen · gas · rem &nbsp;|&nbsp; Bovenrechts: voertuig kiezen
   </div>
+</div>
+
+<div id="osm-attribution">
+  Kaartgegevens ©
+  <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>
+  · Data onder
+  <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL 1.0</a>
 </div>
 
 <div id="touch">
