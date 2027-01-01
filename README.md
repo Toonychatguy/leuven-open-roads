@@ -12,6 +12,10 @@ Een open-wereld **3D** browser-rijgame in een stad gebaseerd op **Leuven** (Grot
 
 Altijd van auto wisselen met `1`, `2`, `3`, toets `C` (volgende auto) of de knoppen rechtsboven — ook op mobiel.
 
+## Customisatie
+
+Klik op **Customisatie** om per auto de lak, het snelheidsprofiel, de velgen en de wielen aan te passen. De instellingen blijven bewaard bij het wisselen van auto en kunnen met **Herstel fabrieksinstellingen** worden teruggezet.
+
 ## Besturing
 
 - `W` / `↑` — gas
