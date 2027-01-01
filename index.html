@@ -243,8 +243,113 @@ const ponds = [{ x: CX + 950, z: CZ + 150, r: 130 }];
 const rail = { x1: CX - 1500, z1: CZ - 1450, x2: CX + 1500, z2: CZ - 1450 };
 
 const buildings = [];
+const BUILDING_CLEARANCE = 4;
+
+function pointSegmentDistance(px, pz, x1, z1, x2, z2) {
+  const dx = x2 - x1, dz = z2 - z1;
+  const length2 = dx * dx + dz * dz;
+  const t = length2 ? Math.max(0, Math.min(1, ((px - x1) * dx + (pz - z1) * dz) / length2)) : 0;
+  return Math.hypot(px - (x1 + t * dx), pz - (z1 + t * dz));
+}
+
+function pointBuildingDistance(px, pz, b) {
+  const dx = Math.max(b.x - b.w / 2 - px, 0, px - (b.x + b.w / 2));
+  const dz = Math.max(b.z - b.d / 2 - pz, 0, pz - (b.z + b.d / 2));
+  return Math.hypot(dx, dz);
+}
+
+function segmentIntersectsBuilding(x1, z1, x2, z2, b) {
+  const minX = b.x - b.w / 2, maxX = b.x + b.w / 2;
+  const minZ = b.z - b.d / 2, maxZ = b.z + b.d / 2;
+  const dx = x2 - x1, dz = z2 - z1;
+  let t0 = 0, t1 = 1;
+  const clips = [
+    [-dx, x1 - minX], [dx, maxX - x1],
+    [-dz, z1 - minZ], [dz, maxZ - z1]
+  ];
+  for (const [p, q] of clips) {
+    if (Math.abs(p) < 0.000001) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return true;
+}
+
+function segmentBuildingDistance(x1, z1, x2, z2, b) {
+  if (segmentIntersectsBuilding(x1, z1, x2, z2, b)) return 0;
+  const minX = b.x - b.w / 2, maxX = b.x + b.w / 2;
+  const minZ = b.z - b.d / 2, maxZ = b.z + b.d / 2;
+  const corners = [[minX, minZ], [minX, maxZ], [maxX, minZ], [maxX, maxZ]];
+  return Math.min(
+    pointBuildingDistance(x1, z1, b),
+    pointBuildingDistance(x2, z2, b),
+    ...corners.map(([x, z]) => pointSegmentDistance(x, z, x1, z1, x2, z2))
+  );
+}
+
+function buildingsOverlap(a, b, margin = 0) {
+  return a.x - a.w / 2 < b.x + b.w / 2 + margin &&
+    a.x + a.w / 2 > b.x - b.w / 2 - margin &&
+    a.z - a.d / 2 < b.z + b.d / 2 + margin &&
+    a.z + a.d / 2 > b.z - b.d / 2 - margin;
+}
+
+function buildingPlacementValid(candidate) {
+  if (candidate.x - candidate.w / 2 < 20 || candidate.x + candidate.w / 2 > WORLD.w - 20 ||
+      candidate.z - candidate.d / 2 < 20 || candidate.z + candidate.d / 2 > WORLD.h - 20) return false;
+
+  for (const r of roads) {
+    if (segmentBuildingDistance(r.x1, r.z1, r.x2, r.z2, candidate) < r.w / 2 + BUILDING_CLEARANCE) return false;
+  }
+  for (const c of canals) {
+    const canalRect = { x: c.x + c.w / 2, z: c.z + c.h / 2, w: c.w, d: c.h };
+    if (buildingsOverlap(candidate, canalRect, BUILDING_CLEARANCE)) return false;
+  }
+  for (const p of ponds) {
+    if (pointBuildingDistance(p.x, p.z, candidate) < p.r + BUILDING_CLEARANCE) return false;
+  }
+  for (const other of buildings) {
+    if (buildingsOverlap(candidate, other, BUILDING_CLEARANCE)) return false;
+  }
+  return true;
+}
+
 function building(x, z, w, d, label, colorIdx) {
-  buildings.push({ x, z, w, d, label: label || null, color: COL.building[(colorIdx || buildings.length) % COL.building.length] });
+  const base = {
+    x, z, w, d,
+    label: label || null,
+    color: COL.building[(colorIdx || buildings.length) % COL.building.length]
+  };
+  if (buildingPlacementValid(base)) {
+    buildings.push(base);
+    return;
+  }
+
+  const step = Math.max(50, Math.max(w, d) * 0.75);
+  for (let ring = 1; ring <= 8; ring++) {
+    for (let direction = 0; direction < 16; direction++) {
+      const angle = direction * Math.PI / 8;
+      const candidate = {
+        ...base,
+        x: x + Math.cos(angle) * step * ring,
+        z: z + Math.sin(angle) * step * ring
+      };
+      if (buildingPlacementValid(candidate)) {
+        buildings.push(candidate);
+        return;
+      }
+    }
+  }
+  console.warn(`Geen vrije locatie voor gebouw ${label || '(zonder label)'}`);
 }
 
 building(CX, CZ - 60, 190, 70, 'Stadhuis', 3);
@@ -709,10 +814,7 @@ for (const b of buildings) {
 // Vegetatie: bomen en struiken in parken en op groene stukken grond
 // ---------------------------------------------------------------------------
 function distanceToSegment(px, pz, x1, z1, x2, z2) {
-  const dx = x2 - x1, dz = z2 - z1;
-  const length2 = dx * dx + dz * dz;
-  const t = length2 ? Math.max(0, Math.min(1, ((px - x1) * dx + (pz - z1) * dz) / length2)) : 0;
-  return Math.hypot(px - (x1 + t * dx), pz - (z1 + t * dz));
+  return pointSegmentDistance(px, pz, x1, z1, x2, z2);
 }
 
 function vegetationBlocked(x, z) {
