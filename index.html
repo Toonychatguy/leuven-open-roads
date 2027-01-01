@@ -34,6 +34,36 @@
   .carBtn small { display: block; font-weight: 400; opacity: .75; font-size: 11px; }
   .carBtn.active { border-color: #ffd166; background: rgba(60,48,10,.85); }
   .carBtn:hover { border-color: rgba(255,255,255,.6); }
+  #customizeToggle {
+    position: fixed; top: 184px; right: 10px; z-index: 4;
+    border: 2px solid rgba(255,255,255,.25); border-radius: 8px;
+    background: rgba(10,16,22,.82); color: #fff; padding: 8px 12px;
+    font: 600 13px 'Segoe UI', Arial, sans-serif; cursor: pointer;
+  }
+  #customizeToggle:hover { border-color: #ffd166; }
+  #customizePanel {
+    position: fixed; top: 224px; right: 10px; z-index: 4; width: 220px;
+    padding: 12px; border: 1px solid rgba(255,255,255,.25); border-radius: 10px;
+    background: rgba(10,16,22,.94); color: #fff; font-size: 12px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.35);
+  }
+  #customizePanel[hidden] { display: none; }
+  #customizePanel strong { display: block; margin-bottom: 10px; font-size: 14px; }
+  #customizePanel label { display: block; margin: 9px 0; }
+  #customizePanel select {
+    width: 100%; margin-top: 4px; padding: 5px; border-radius: 5px;
+    border: 1px solid rgba(255,255,255,.25); background: #1b2733; color: #fff;
+  }
+  #colorOptions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .colorSwatch {
+    width: 25px; height: 25px; padding: 0; border: 2px solid rgba(255,255,255,.35);
+    border-radius: 50%; cursor: pointer;
+  }
+  .colorSwatch.active { border-color: #ffd166; box-shadow: 0 0 0 2px rgba(255,209,102,.25); }
+  #customizeReset {
+    width: 100%; margin-top: 6px; padding: 6px; border: 1px solid rgba(255,255,255,.25);
+    border-radius: 5px; background: #263645; color: #fff; cursor: pointer;
+  }
   #hint {
     position: fixed; bottom: 10px; left: 10px; color: #cfd8e3; font-size: 12px;
     text-shadow: 0 1px 3px rgba(0,0,0,.8); pointer-events: none; user-select: none; line-height: 1.6; z-index: 2;
@@ -74,6 +104,35 @@
 </div>
 
 <div id="carButtons"></div>
+
+<button id="customizeToggle" type="button" aria-expanded="false" aria-controls="customizePanel">Customisatie</button>
+<div id="customizePanel" hidden>
+  <strong>Customisatie</strong>
+  <label>Kleur<div id="colorOptions"></div></label>
+  <label>Snelheidsprofiel
+    <select id="speedOption">
+      <option value="standard">Standaard</option>
+      <option value="sport">Sport · +10%</option>
+      <option value="race">Race · +20%</option>
+    </select>
+  </label>
+  <label>Velgen
+    <select id="rimOption">
+      <option value="factory">Fabrieksvelgen</option>
+      <option value="silver">Zilver</option>
+      <option value="black">Zwart</option>
+      <option value="gold">Goud</option>
+    </select>
+  </label>
+  <label>Wielen
+    <select id="wheelOption">
+      <option value="factory">Standaard wielen</option>
+      <option value="sport">Sportwielen</option>
+      <option value="offroad">Offroadwielen</option>
+    </select>
+  </label>
+  <button id="customizeReset" type="button">Herstel fabrieksinstellingen</button>
+</div>
 
 <div id="hint">
   <div class="desktop">
@@ -153,7 +212,10 @@ const COL = {
 };
 
 const roads = [];
-function road(x1, z1, x2, z2, w) { roads.push({ x1, z1, x2, z2, w: w || 26 }); }
+function road(x1, z1, x2, z2, w) {
+  // Smaller city streets instead of highway-width lanes.
+  roads.push({ x1, z1, x2, z2, w: (w || 26) * 0.55 });
+}
 
 road(CX - 1500, CZ - 1100, CX + 1500, CZ - 1100, 34);
 road(CX + 1500, CZ - 1100, CX + 1500, CZ + 1100, 34);
@@ -264,11 +326,22 @@ window.addEventListener('resize', () => {
 // ---------------------------------------------------------------------------
 // Grondtextuur: het complete Leuvense plattegrond op een canvas
 // ---------------------------------------------------------------------------
-const MAP_SIZE = 2048;
+const MAP_SIZE = 4096;
 const mapCanvas = document.createElement('canvas');
 mapCanvas.width = mapCanvas.height = MAP_SIZE;
 const mctx = mapCanvas.getContext('2d');
 const MS = MAP_SIZE / WORLD.w; // pixels per meter
+
+// The ground uses an alpha mask to leave real openings for canals and ponds.
+const ALPHA_SIZE = 4096;
+const alphaCanvas = document.createElement('canvas');
+alphaCanvas.width = alphaCanvas.height = ALPHA_SIZE;
+const actx = alphaCanvas.getContext('2d');
+const AS = ALPHA_SIZE / WORLD.w;
+function amx(x) { return x * AS; }
+function amz(z) { return z * AS; }
+actx.fillStyle = '#ffffff';
+actx.fillRect(0, 0, ALPHA_SIZE, ALPHA_SIZE);
 
 function mx(x) { return x * MS; }
 function mz(z) { return z * MS; }
@@ -305,6 +378,14 @@ for (const p of ponds) {
   mctx.fill();
 }
 
+actx.fillStyle = '#000000';
+for (const c of canals) actx.fillRect(amx(c.x), amz(c.z), c.w * AS, c.h * AS);
+for (const p of ponds) {
+  actx.beginPath();
+  actx.arc(amx(p.x), amz(p.z), p.r * AS, 0, Math.PI * 2);
+  actx.fill();
+}
+
 mctx.strokeStyle = COL.rail;
 mctx.lineWidth = Math.max(2, 10 * MS);
 mctx.beginPath(); mctx.moveTo(mx(rail.x1), mz(rail.z1)); mctx.lineTo(mx(rail.x2), mz(rail.z2)); mctx.stroke();
@@ -316,14 +397,14 @@ mctx.setLineDash([]);
 
 mctx.lineCap = 'round';
 for (const pass of [
-  { color: COL.sidewalk, extra: 10, dash: false },
+  { color: COL.sidewalk, extra: 4, dash: false },
   { color: COL.road, extra: 0, dash: false },
   { color: COL.roadLine, extra: 0, dash: true }
 ]) {
   for (const r of roads) {
     mctx.strokeStyle = pass.color;
-    mctx.lineWidth = pass.dash ? 1.6 : (r.w + pass.extra) * MS;
-    mctx.setLineDash(pass.dash ? [10, 8] : []);
+    mctx.lineWidth = pass.dash ? Math.max(0.22, 0.1 * MS) : (r.w + pass.extra) * MS;
+    mctx.setLineDash(pass.dash ? [2.5 * MS, 4.5 * MS] : []);
     mctx.beginPath();
     mctx.moveTo(mx(r.x1), mz(r.z1));
     mctx.lineTo(mx(r.x2), mz(r.z2));
@@ -347,14 +428,171 @@ for (const l of areaLabels) {
 const groundTexture = new THREE.CanvasTexture(mapCanvas);
 groundTexture.colorSpace = THREE.SRGBColorSpace;
 groundTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+const groundAlphaTexture = new THREE.CanvasTexture(alphaCanvas);
 
 const ground = new THREE.Mesh(
   new THREE.PlaneGeometry(WORLD.w, WORLD.h),
-  new THREE.MeshLambertMaterial({ map: groundTexture })
+  new THREE.MeshLambertMaterial({
+    map: groundTexture,
+    alphaMap: groundAlphaTexture,
+    alphaTest: 0.5
+  })
 );
 ground.rotation.x = -Math.PI / 2;
 ground.position.set(CX, 0, CZ);
 scene.add(ground);
+
+// ---------------------------------------------------------------------------
+// Water: een echte diepte, oevers en een planare Reflectie
+// ---------------------------------------------------------------------------
+const WATER_LEVEL = -0.35;
+const waterGroup = new THREE.Group();
+scene.add(waterGroup);
+
+const reflectionTarget = new THREE.WebGLRenderTarget(512, 512);
+reflectionTarget.texture.minFilter = THREE.LinearFilter;
+reflectionTarget.texture.magFilter = THREE.LinearFilter;
+const reflectionCamera = new THREE.PerspectiveCamera();
+const reflectionTextureMatrix = new THREE.Matrix4();
+const reflectionClipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -WATER_LEVEL);
+
+const waterMaterial = new THREE.ShaderMaterial({
+  uniforms: {
+    reflectionMap: { value: reflectionTarget.texture },
+    textureMatrix: { value: reflectionTextureMatrix },
+    waterColor: { value: new THREE.Color(0x174c68) },
+    time: { value: 0 }
+  },
+  vertexShader: `
+    uniform mat4 textureMatrix;
+    varying vec4 vReflectCoord;
+    varying vec3 vWorldPosition;
+    void main() {
+      vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+      vWorldPosition = worldPosition.xyz;
+      vReflectCoord = textureMatrix * worldPosition;
+      gl_Position = projectionMatrix * viewMatrix * worldPosition;
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D reflectionMap;
+    uniform vec3 waterColor;
+    uniform float time;
+    varying vec4 vReflectCoord;
+    varying vec3 vWorldPosition;
+    void main() {
+      vec2 uv = vReflectCoord.xy / max(vReflectCoord.w, 0.0001);
+      float wave = sin(vWorldPosition.x * 0.35 + time * 1.4) * 0.0015
+        + cos(vWorldPosition.z * 0.28 - time) * 0.0015;
+      uv += vec2(wave, -wave);
+      uv = clamp(uv, vec2(0.001), vec2(0.999));
+      vec3 reflected = texture2D(reflectionMap, uv).rgb;
+      gl_FragColor = vec4(mix(waterColor, reflected, 0.58), 0.86);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }
+  `,
+  transparent: true,
+  depthWrite: false,
+  side: THREE.DoubleSide
+});
+
+const canalBedMaterial = new THREE.MeshLambertMaterial({ color: 0x263b3c });
+const bankMaterial = new THREE.MeshLambertMaterial({ color: 0x777064 });
+
+function addWaterSurface(geometry, x, z) {
+  const surface = new THREE.Mesh(geometry, waterMaterial);
+  surface.rotation.x = -Math.PI / 2;
+  surface.position.set(x, WATER_LEVEL, z);
+  waterGroup.add(surface);
+}
+
+for (const c of canals) {
+  const centerX = c.x + c.w / 2;
+  const centerZ = c.z + c.h / 2;
+  const bed = new THREE.Mesh(new THREE.BoxGeometry(c.w, 0.25, c.h), canalBedMaterial);
+  bed.position.set(centerX, -1.15, centerZ);
+  waterGroup.add(bed);
+
+  const walls = [
+    [c.w + 4, 1.25, 2, centerX, -0.56, c.z],
+    [c.w + 4, 1.25, 2, centerX, -0.56, c.z + c.h],
+    [2, 1.25, c.h, c.x, -0.56, centerZ],
+    [2, 1.25, c.h, c.x + c.w, -0.56, centerZ]
+  ];
+  for (const [w, h, d, x, y, z] of walls) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bankMaterial);
+    wall.position.set(x, y, z);
+    waterGroup.add(wall);
+  }
+  addWaterSurface(new THREE.PlaneGeometry(c.w, c.h), centerX, centerZ);
+}
+
+const pondBankMaterial = new THREE.MeshLambertMaterial({ color: 0x777064, side: THREE.DoubleSide });
+for (const p of ponds) {
+  const bed = new THREE.Mesh(new THREE.CylinderGeometry(p.r, p.r * 0.72, 0.3, 64), canalBedMaterial);
+  bed.position.set(p.x, -1.15, p.z);
+  waterGroup.add(bed);
+
+  const bank = new THREE.Mesh(
+    new THREE.CylinderGeometry(p.r, p.r, 1.25, 64, 1, true),
+    pondBankMaterial
+  );
+  bank.position.set(p.x, -0.56, p.z);
+  waterGroup.add(bank);
+
+  const pondRim = new THREE.Mesh(new THREE.RingGeometry(p.r, p.r + 1, 64), pondBankMaterial);
+  pondRim.rotation.x = -Math.PI / 2;
+  pondRim.position.set(p.x, 0.02, p.z);
+  waterGroup.add(pondRim);
+  addWaterSurface(new THREE.CircleGeometry(p.r, 64), p.x, p.z);
+}
+
+const reflectionDirection = new THREE.Vector3();
+const reflectionLookAt = new THREE.Vector3();
+function renderWaterReflection() {
+  camera.updateMatrixWorld();
+  camera.getWorldDirection(reflectionDirection);
+  reflectionLookAt.copy(camera.position).add(reflectionDirection);
+
+  reflectionCamera.position.set(
+    camera.position.x,
+    2 * WATER_LEVEL - camera.position.y,
+    camera.position.z
+  );
+  reflectionLookAt.y = 2 * WATER_LEVEL - reflectionLookAt.y;
+  reflectionCamera.up.set(0, -1, 0);
+  reflectionCamera.lookAt(reflectionLookAt);
+  reflectionCamera.projectionMatrix.copy(camera.projectionMatrix);
+  reflectionCamera.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+  reflectionCamera.updateMatrixWorld(true);
+  reflectionCamera.matrixWorldInverse.copy(reflectionCamera.matrixWorld).invert();
+
+  reflectionTextureMatrix.set(
+    0.5, 0, 0, 0.5,
+    0, 0.5, 0, 0.5,
+    0, 0, 0.5, 0.5,
+    0, 0, 0, 1
+  );
+  reflectionTextureMatrix.multiply(reflectionCamera.projectionMatrix);
+  reflectionTextureMatrix.multiply(reflectionCamera.matrixWorldInverse);
+
+  const previousTarget = renderer.getRenderTarget();
+  const previousShadowSetting = renderer.shadowMap.autoUpdate;
+  const previousClippingPlanes = renderer.clippingPlanes;
+  waterGroup.visible = false;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.clippingPlanes = [reflectionClipPlane];
+  try {
+    renderer.setRenderTarget(reflectionTarget);
+    renderer.render(scene, reflectionCamera);
+  } finally {
+    renderer.setRenderTarget(previousTarget);
+    renderer.shadowMap.autoUpdate = previousShadowSetting;
+    renderer.clippingPlanes = previousClippingPlanes;
+    waterGroup.visible = true;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // 3D-gebouwen
@@ -367,24 +605,262 @@ function buildingHeight(b) {
   return 8 + ((buildings.indexOf(b) * 37) % 15);
 }
 
+const facadeMaterials = new Map();
+function facadeMaterial(color) {
+  if (facadeMaterials.has(color)) return facadeMaterials.get(color);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, 128, 128);
+  for (let row = 0; row < 4; row++) {
+    ctx.fillStyle = 'rgba(45,35,30,.18)';
+    ctx.fillRect(0, row * 32 + 27, 128, 3);
+    for (let col = 0; col < 4; col++) {
+      const x = 10 + col * 29;
+      const y = 7 + row * 32;
+      ctx.fillStyle = '#26394a';
+      ctx.fillRect(x, y, 16, 17);
+      ctx.fillStyle = 'rgba(180,215,235,.45)';
+      ctx.fillRect(x + 2, y + 2, 5, 12);
+      ctx.strokeStyle = 'rgba(240,230,210,.55)';
+      ctx.strokeRect(x - 1, y - 1, 18, 19);
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.MeshLambertMaterial({ map: texture });
+  facadeMaterials.set(color, material);
+  return material;
+}
+
+const roofMaterial = new THREE.MeshLambertMaterial({ color: 0x55504b, side: THREE.DoubleSide });
+function gableRoofGeometry(w, d, h) {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+    -w / 2, 0, -d / 2, w / 2, 0, -d / 2,
+    w / 2, 0, d / 2, -w / 2, 0, d / 2,
+    -w / 2, h, 0, w / 2, h, 0
+  ], 3));
+  geometry.setIndex([
+    0, 1, 5, 0, 5, 4,
+    3, 4, 5, 3, 5, 2,
+    0, 4, 3, 1, 2, 5
+  ]);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function addBuildingPart(group, geometry, material, x, y, z) {
+  const part = new THREE.Mesh(geometry, material);
+  part.position.set(x, y, z);
+  group.add(part);
+  return part;
+}
+
 for (const b of buildings) {
   const h = buildingHeight(b);
-  const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(b.w, h, b.d),
-    new THREE.MeshLambertMaterial({ color: b.color })
-  );
-  mesh.position.set(b.x, h / 2, b.z);
-  scene.add(mesh);
+  const index = buildings.indexOf(b);
+  const group = new THREE.Group();
+  const hasSetback = h > 16;
+  const baseH = hasSetback ? h * 0.76 : h;
+  const roofW = hasSetback ? b.w * 0.78 : b.w;
+  const roofD = hasSetback ? b.d * 0.78 : b.d;
+
+  addBuildingPart(group, new THREE.BoxGeometry(b.w, baseH, b.d), facadeMaterial(b.color), 0, baseH / 2, 0);
+  if (hasSetback) {
+    addBuildingPart(
+      group,
+      new THREE.BoxGeometry(roofW, h - baseH, roofD),
+      facadeMaterial(b.color),
+      0,
+      baseH + (h - baseH) / 2,
+      0
+    );
+  }
+
+  if (index % 3 === 0 || b.label === 'Sint-Pieterskerk' || b.label === 'Grote Markt') {
+    addBuildingPart(group, gableRoofGeometry(roofW * 1.05, roofD * 1.05, 3 + index % 4), roofMaterial, 0, h, 0);
+  } else {
+    addBuildingPart(group, new THREE.BoxGeometry(roofW * 0.96, 0.35, roofD * 0.96), roofMaterial, 0, h + 0.18, 0);
+    if (index % 4 === 0) {
+      addBuildingPart(group, new THREE.BoxGeometry(roofW * 0.22, 1.2, roofD * 0.22), roofMaterial, roofW * 0.2, h + 0.9, 0);
+    }
+  }
+
+  if (b.label === 'Stadhuis' || b.label === 'Sint-Pieterskerk') {
+    const towerX = b.label === 'Stadhuis' ? roofW * 0.28 : -roofW * 0.28;
+    addBuildingPart(group, new THREE.BoxGeometry(13, 18, 13), facadeMaterial(b.color), towerX, h + 9, 0);
+    const spire = addBuildingPart(group, new THREE.ConeGeometry(8, 14, 4), roofMaterial, towerX, h + 25, 0);
+    spire.rotation.y = Math.PI / 4;
+  }
+  if (b.label === 'Station Leuven') {
+    for (let i = -2; i <= 2; i++) {
+      addBuildingPart(group, new THREE.BoxGeometry(18, 0.5, 5), roofMaterial, i * 30, h + 0.8, 0);
+    }
+  }
+
+  group.position.set(b.x, 0, b.z);
+  scene.add(group);
 }
+
+
+// ---------------------------------------------------------------------------
+// Vegetatie: bomen en struiken in parken en op groene stukken grond
+// ---------------------------------------------------------------------------
+function distanceToSegment(px, pz, x1, z1, x2, z2) {
+  const dx = x2 - x1, dz = z2 - z1;
+  const length2 = dx * dx + dz * dz;
+  const t = length2 ? Math.max(0, Math.min(1, ((px - x1) * dx + (pz - z1) * dz) / length2)) : 0;
+  return Math.hypot(px - (x1 + t * dx), pz - (z1 + t * dz));
+}
+
+function vegetationBlocked(x, z) {
+  for (const c of canals) {
+    if (x > c.x - 5 && x < c.x + c.w + 5 && z > c.z - 5 && z < c.z + c.h + 5) return true;
+  }
+  for (const p of ponds) if (Math.hypot(x - p.x, z - p.z) < p.r + 5) return true;
+  for (const r of roads) if (distanceToSegment(x, z, r.x1, r.z1, r.x2, r.z2) < r.w / 2 + 4) return true;
+  for (const b of buildings) {
+    if (Math.abs(x - b.x) < b.w / 2 + 4 && Math.abs(z - b.z) < b.d / 2 + 4) return true;
+  }
+  return false;
+}
+
+let vegetationSeed = 0x51f15e;
+function vegetationRandom() {
+  vegetationSeed = (vegetationSeed * 1664525 + 1013904223) >>> 0;
+  return vegetationSeed / 4294967296;
+}
+
+const treeData = [];
+for (const p of parks) {
+  const count = Math.floor(p.w * p.h / 3500);
+  for (let i = 0; i < count; i++) {
+    const x = p.x - p.w / 2 + vegetationRandom() * p.w;
+    const z = p.z - p.h / 2 + vegetationRandom() * p.h;
+    if (!vegetationBlocked(x, z)) {
+      treeData.push({ x, z, scale: 0.75 + vegetationRandom() * 0.65, rotation: vegetationRandom() * Math.PI * 2 });
+    }
+  }
+  for (let x = p.x - p.w / 2 + 15; x <= p.x + p.w / 2 - 15; x += 32) {
+    for (const z of [p.z - p.h / 2 + 12, p.z + p.h / 2 - 12]) {
+      if (!vegetationBlocked(x, z)) {
+        treeData.push({ x, z, scale: 0.8 + vegetationRandom() * 0.5, rotation: vegetationRandom() * Math.PI * 2 });
+      }
+    }
+  }
+  for (let z = p.z - p.h / 2 + 15; z <= p.z + p.h / 2 - 15; z += 32) {
+    for (const x of [p.x - p.w / 2 + 12, p.x + p.w / 2 - 12]) {
+      if (!vegetationBlocked(x, z)) {
+        treeData.push({ x, z, scale: 0.8 + vegetationRandom() * 0.5, rotation: vegetationRandom() * Math.PI * 2 });
+      }
+    }
+  }
+}
+for (let i = 0; i < 500; i++) {
+  const x = 80 + vegetationRandom() * (WORLD.w - 160);
+  const z = 80 + vegetationRandom() * (WORLD.h - 160);
+  if (!vegetationBlocked(x, z)) {
+    treeData.push({ x, z, scale: 0.7 + vegetationRandom() * 0.7, rotation: vegetationRandom() * Math.PI * 2 });
+  }
+}
+
+const vegetationGroup = new THREE.Group();
+const trunkMesh = new THREE.InstancedMesh(
+  new THREE.CylinderGeometry(0.16, 0.26, 2.4, 6),
+  new THREE.MeshLambertMaterial({ color: 0x624633 }),
+  treeData.length
+);
+const crownMesh = new THREE.InstancedMesh(
+  new THREE.ConeGeometry(1.45, 4.4, 7),
+  new THREE.MeshLambertMaterial({ color: 0x2f6b3c }),
+  treeData.length
+);
+const dummy = new THREE.Object3D();
+treeData.forEach((tree, i) => {
+  dummy.rotation.set(0, tree.rotation, 0);
+  dummy.scale.set(tree.scale, tree.scale, tree.scale);
+  dummy.position.set(tree.x, 1.2 * tree.scale, tree.z);
+  dummy.updateMatrix();
+  trunkMesh.setMatrixAt(i, dummy.matrix);
+  dummy.position.set(tree.x, 3.7 * tree.scale, tree.z);
+  dummy.updateMatrix();
+  crownMesh.setMatrixAt(i, dummy.matrix);
+});
+trunkMesh.instanceMatrix.needsUpdate = true;
+crownMesh.instanceMatrix.needsUpdate = true;
+trunkMesh.frustumCulled = false;
+crownMesh.frustumCulled = false;
+vegetationGroup.add(trunkMesh, crownMesh);
+
+const bushData = treeData.filter((_, i) => i % 3 === 0);
+const bushMesh = new THREE.InstancedMesh(
+  new THREE.SphereGeometry(0.8, 8, 6),
+  new THREE.MeshLambertMaterial({ color: 0x3f7945 }),
+  bushData.length
+);
+bushData.forEach((tree, i) => {
+  dummy.rotation.set(0, tree.rotation, 0);
+  dummy.scale.set(tree.scale * 1.25, tree.scale * 0.7, tree.scale * 1.25);
+  dummy.position.set(tree.x + 1.8, 0.55 * tree.scale, tree.z + 1.2);
+  dummy.updateMatrix();
+  bushMesh.setMatrixAt(i, dummy.matrix);
+});
+bushMesh.instanceMatrix.needsUpdate = true;
+bushMesh.frustumCulled = false;
+vegetationGroup.add(bushMesh);
+scene.add(vegetationGroup);
 
 // ---------------------------------------------------------------------------
 // 3D-voertuigen (low-poly, gebouwd uit boxes)
 // ---------------------------------------------------------------------------
+function carSectionPoint(angle, width, height, centerY) {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return [
+    Math.sign(cos) * Math.pow(Math.abs(cos), 0.65) * width,
+    Math.max(centerY + Math.sign(sin) * Math.pow(Math.abs(sin), 0.65) * height, 0.12)
+  ];
+}
+
+function createCabinGeometry({
+  lowerWidth, upperWidth, lowerFront, lowerRear, upperFront, upperRear,
+  lowerY, upperFrontY, upperRearY
+}) {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+    -lowerWidth / 2, lowerY, lowerFront,
+    lowerWidth / 2, lowerY, lowerFront,
+    lowerWidth / 2, lowerY, lowerRear,
+    -lowerWidth / 2, lowerY, lowerRear,
+    -upperWidth / 2, upperFrontY, upperFront,
+    upperWidth / 2, upperFrontY, upperFront,
+    upperWidth / 2, upperRearY, upperRear,
+    -upperWidth / 2, upperRearY, upperRear
+  ], 3));
+  geometry.setIndex([
+    0, 1, 5, 0, 5, 4,
+    1, 2, 6, 1, 6, 5,
+    2, 3, 7, 2, 7, 6,
+    3, 0, 4, 3, 4, 7,
+    4, 5, 6, 4, 6, 7,
+    3, 2, 1, 3, 1, 0
+  ]);
+  const flatGeometry = geometry.toNonIndexed();
+  flatGeometry.addGroup(0, 24, 0);
+  flatGeometry.addGroup(24, 6, 1);
+  flatGeometry.addGroup(30, 6, 0);
+  flatGeometry.computeVertexNormals();
+  return flatGeometry;
+}
+
 function createJesko(scene) {
   const car = new THREE.Group();
 
   const paint = new THREE.MeshStandardMaterial({
     color: 0xe8e8e8,
+    flatShading: true,
     metalness: 0.85,
     roughness: 0.22
   });
@@ -413,6 +889,7 @@ function createJesko(scene) {
     metalness: 0.95,
     roughness: 0.2
   });
+  const wheelRim = rimMaterial.clone();
 
   const lightMaterial = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -441,16 +918,13 @@ function createJesko(scene) {
 
     const vertices = [];
     const indices = [];
-    const segments = 20;
+    const segments = 12;
 
     sections.forEach(([z, width, height, centerY]) => {
       for (let i = 0; i < segments; i++) {
         const angle = (i / segments) * Math.PI * 2;
-        vertices.push(
-          Math.cos(angle) * width,
-          Math.max(centerY + Math.sin(angle) * height, 0.12),
-          z
-        );
+        const [x, y] = carSectionPoint(angle, width, height, centerY);
+        vertices.push(x, y, z);
       }
     });
 
@@ -489,24 +963,24 @@ function createJesko(scene) {
 
   makeBody();
 
-  const canopy = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), glass);
-  canopy.position.set(0, 1.22, -0.15);
-  canopy.scale.set(0.73, 0.43, 1.30);
+  const canopy = new THREE.Mesh(createCabinGeometry({
+    lowerWidth: 1.42, upperWidth: 1.05,
+    lowerFront: 1.15, lowerRear: -1.45,
+    upperFront: 0.55, upperRear: -1.05,
+    lowerY: 0.92, upperFrontY: 1.48, upperRearY: 1.58
+  }), [glass, carbon]);
   canopy.castShadow = true;
   car.add(canopy);
 
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.035, 1.8), carbon);
-  roof.position.set(0, 1.62, -0.25);
-  car.add(roof);
-
   function createWheel(x, z) {
     const wheel = new THREE.Group();
+    wheel.userData.isWheel = true;
 
     const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.43, 0.43, 0.30, 40), rubber);
     tire.rotation.z = Math.PI / 2;
     wheel.add(tire);
 
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.29, 0.32, 32), rimMaterial);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.29, 0.32, 32), wheelRim);
     rim.rotation.z = Math.PI / 2;
     wheel.add(rim);
 
@@ -515,9 +989,12 @@ function createJesko(scene) {
     wheel.add(hub);
 
     for (let i = 0; i < 10; i++) {
-      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.48, 0.045), rimMaterial);
-      spoke.rotation.x = i * Math.PI / 5;
-      wheel.add(spoke);
+      for (const face of [-1, 1]) {
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.48, 0.045), wheelRim);
+        spoke.rotation.x = i * Math.PI / 5;
+        spoke.position.x = face * 0.17;
+        wheel.add(spoke);
+      }
     }
 
     wheel.position.set(x, 0.52, z);
@@ -581,6 +1058,14 @@ function createJesko(scene) {
   exhaust.position.set(0, 0.66, -2.54);
   car.add(exhaust);
 
+  car.userData.paintMaterials = [paint];
+  const primaryRim = typeof wheelRim !== 'undefined'
+    ? wheelRim
+    : (typeof rimMaterial !== 'undefined' ? rimMaterial : rim);
+  car.userData.rimMaterials = [primaryRim];
+  if (typeof wheelChrome !== 'undefined') car.userData.rimMaterials.push(wheelChrome);
+  car.userData.tireMaterials = [rubber];
+  car.userData.wheels = [];
   scene.add(car);
   return car;
 }
@@ -590,6 +1075,7 @@ function createLamborghini(scene) {
 
   const paint = new THREE.MeshPhysicalMaterial({
     color: 0xffc900,
+    flatShading: true,
     metalness: 0.8,
     roughness: 0.2,
     clearcoat: 1
@@ -612,6 +1098,7 @@ function createLamborghini(scene) {
   const rubber = new THREE.MeshStandardMaterial({ color: 0x090909, roughness: 0.9 });
   const rim = new THREE.MeshStandardMaterial({ color: 0x17191e, metalness: 0.9, roughness: 0.2 });
   const chrome = new THREE.MeshStandardMaterial({ color: 0xaaaaaa, metalness: 1, roughness: 0.15 });
+  const wheelChrome = chrome.clone();
 
   const whiteLight = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -649,16 +1136,13 @@ function createLamborghini(scene) {
 
     const vertices = [];
     const indices = [];
-    const segments = 20;
+    const segments = 12;
 
     sections.forEach(([z, width, height, centerY]) => {
       for (let i = 0; i < segments; i++) {
         const angle = i / segments * Math.PI * 2;
-        vertices.push(
-          Math.cos(angle) * width,
-          Math.max(centerY + Math.sin(angle) * height, 0.12),
-          z
-        );
+        const [x, y] = carSectionPoint(angle, width, height, centerY);
+        vertices.push(x, y, z);
       }
     });
 
@@ -697,16 +1181,18 @@ function createLamborghini(scene) {
 
   createBody();
 
-  const cabin = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), glass);
-  cabin.position.set(0, 1.18, -0.15);
-  cabin.scale.set(0.70, 0.48, 1.22);
+  const cabin = new THREE.Mesh(createCabinGeometry({
+    lowerWidth: 1.45, upperWidth: 1.00,
+    lowerFront: 1.10, lowerRear: -1.35,
+    upperFront: 0.45, upperRear: -0.95,
+    lowerY: 0.90, upperFrontY: 1.42, upperRearY: 1.52
+  }), [glass, carbon]);
   cabin.castShadow = true;
   car.add(cabin);
 
-  addBox(1.15, 0.05, 1.65, carbon, 0, 1.62, -0.15);
-
   function createWheel(x, z) {
     const wheel = new THREE.Group();
+    wheel.userData.isWheel = true;
 
     const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.43, 0.43, 0.30, 40), rubber);
     tire.rotation.z = Math.PI / 2;
@@ -717,9 +1203,12 @@ function createLamborghini(scene) {
     wheel.add(rimMesh);
 
     for (let i = 0; i < 10; i++) {
-      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.48, 0.045), chrome);
-      spoke.rotation.x = i * Math.PI / 5;
-      wheel.add(spoke);
+      for (const face of [-1, 1]) {
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.48, 0.045), wheelChrome);
+        spoke.rotation.x = i * Math.PI / 5;
+        spoke.position.x = face * 0.17;
+        wheel.add(spoke);
+      }
     }
 
     wheel.position.set(x, 0.48, z);
@@ -795,6 +1284,14 @@ function createLamborghini(scene) {
     car.add(mirror);
   });
 
+  car.userData.paintMaterials = [paint];
+  const primaryRim = typeof wheelRim !== 'undefined'
+    ? wheelRim
+    : (typeof rimMaterial !== 'undefined' ? rimMaterial : rim);
+  car.userData.rimMaterials = [primaryRim];
+  if (typeof wheelChrome !== 'undefined') car.userData.rimMaterials.push(wheelChrome);
+  car.userData.tireMaterials = [rubber];
+  car.userData.wheels = [];
   scene.add(car);
   return car;
 }
@@ -804,6 +1301,7 @@ function createVolvoV90(scene) {
 
   const paint = new THREE.MeshPhysicalMaterial({
     color: 0x102b49,
+    flatShading: true,
     metalness: 0.85,
     roughness: 0.23,
     clearcoat: 1,
@@ -823,6 +1321,7 @@ function createVolvoV90(scene) {
   const rubber = new THREE.MeshStandardMaterial({ color: 0x101010, roughness: 0.95 });
   const rim = new THREE.MeshStandardMaterial({ color: 0x17191d, metalness: 0.9, roughness: 0.2 });
   const chrome = new THREE.MeshStandardMaterial({ color: 0xc3cbd2, metalness: 1, roughness: 0.18 });
+  const wheelChrome = chrome.clone();
 
   const whiteLight = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -860,16 +1359,13 @@ function createVolvoV90(scene) {
 
     const vertices = [];
     const indices = [];
-    const segments = 16;
+    const segments = 10;
 
     for (const [z, width, height, centerY] of sections) {
       for (let i = 0; i < segments; i++) {
         const angle = 2 * Math.PI * i / segments;
-        vertices.push(
-          Math.cos(angle) * width,
-          Math.max(centerY + Math.sin(angle) * height, 0.12),
-          z
-        );
+        const [x, y] = carSectionPoint(angle, width, height, centerY);
+        vertices.push(x, y, z);
       }
     }
 
@@ -908,29 +1404,12 @@ function createVolvoV90(scene) {
 
   createBody();
 
-  const geometry = new THREE.BufferGeometry();
-  const vertices = [
-    -0.91, 1.12, 1.35,
-    0.91, 1.12, 1.35,
-    0.91, 1.12, -2.05,
-    -0.91, 1.12, -2.05,
-    -0.70, 1.91, 0.85,
-    0.70, 1.91, 0.85,
-    0.70, 1.91, -1.65,
-    -0.70, 1.91, -1.65
-  ];
-
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-  geometry.setIndex([
-    0, 1, 5, 0, 5, 4,
-    1, 2, 6, 1, 6, 5,
-    2, 3, 7, 2, 7, 6,
-    3, 0, 4, 3, 4, 7,
-    4, 5, 6, 4, 6, 7
-  ]);
-  geometry.computeVertexNormals();
-
-  const cabin = new THREE.Mesh(geometry, glass);
+  const cabin = new THREE.Mesh(createCabinGeometry({
+    lowerWidth: 1.82, upperWidth: 1.40,
+    lowerFront: 1.35, lowerRear: -2.05,
+    upperFront: 0.85, upperRear: -1.65,
+    lowerY: 1.12, upperFrontY: 1.82, upperRearY: 1.94
+  }), [glass, paint]);
   cabin.castShadow = true;
   car.add(cabin);
 
@@ -938,10 +1417,10 @@ function createVolvoV90(scene) {
   addBox(0.055, 0.82, 0.055, black, 0.82, 1.52, 0.15);
   addBox(0.055, 0.82, 0.055, black, -0.82, 1.52, -1.35);
   addBox(0.055, 0.82, 0.055, black, 0.82, 1.52, -1.35);
-  addBox(1.38, 0.055, 2.48, paint, 0, 1.94, -0.40);
 
   function createWheel(x, z) {
     const wheel = new THREE.Group();
+    wheel.userData.isWheel = true;
 
     const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.27, 40), rubber);
     tire.rotation.z = Math.PI / 2;
@@ -952,12 +1431,15 @@ function createVolvoV90(scene) {
     wheel.add(rimMesh);
 
     for (let i = 0; i < 10; i++) {
-      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.49, 0.055), chrome);
-      spoke.rotation.x = i * Math.PI / 5;
-      wheel.add(spoke);
+      for (const face of [-1, 1]) {
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.49, 0.055), wheelChrome);
+        spoke.rotation.x = i * Math.PI / 5;
+        spoke.position.x = face * 0.16;
+        wheel.add(spoke);
+      }
     }
 
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.31, 24), chrome);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.31, 24), wheelChrome);
     hub.rotation.z = Math.PI / 2;
     wheel.add(hub);
 
@@ -1032,22 +1514,84 @@ function createVolvoV90(scene) {
   [-1, 1].forEach(side => {
     [-1.48, 1.45].forEach(z => {
       const arch = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.035, 8, 32, Math.PI), black);
-      arch.rotation.x = Math.PI / 2;
+      arch.rotation.y = Math.PI / 2;
       arch.position.set(side * 0.96, 0.48, z);
       car.add(arch);
     });
   });
 
+  car.userData.paintMaterials = [paint];
+  const primaryRim = typeof wheelRim !== 'undefined'
+    ? wheelRim
+    : (typeof rimMaterial !== 'undefined' ? rimMaterial : rim);
+  car.userData.rimMaterials = [primaryRim];
+  if (typeof wheelChrome !== 'undefined') car.userData.rimMaterials.push(wheelChrome);
+  car.userData.tireMaterials = [rubber];
+  car.userData.wheels = [];
   scene.add(car);
   return car;
 }
 
 const carGroups = [createJesko(scene), createLamborghini(scene), createVolvoV90(scene)];
-carGroups.forEach(g => {
-  g.updateMatrixWorld(true);
-  g.userData.groundOffset = -new THREE.Box3().setFromObject(g).min.y;
-  g.position.y = g.userData.groundOffset;
-  g.visible = false;
+
+const CUSTOM_COLORS = [
+  { id: 'factory', label: 'Fabriekskleur', value: null, css: '#d8d8d8' },
+  { id: 'blue', label: 'Blauw', value: '#2f6fed', css: '#2f6fed' },
+  { id: 'red', label: 'Rood', value: '#b71c1c', css: '#b71c1c' },
+  { id: 'yellow', label: 'Geel', value: '#ffc900', css: '#ffc900' },
+  { id: 'white', label: 'Wit', value: '#f2f2f2', css: '#f2f2f2' },
+  { id: 'black', label: 'Zwart', value: '#111318', css: '#111318' }
+];
+const RIM_COLORS = { factory: null, silver: '#c7ccd1', black: '#17191e', gold: '#d4af37' };
+const WHEEL_SCALES = { factory: 1, sport: 1.08, offroad: 1.16 };
+const SPEED_MULTIPLIERS = { standard: 1, sport: 1.1, race: 1.2 };
+
+function registerCarCustomization(group) {
+  group.userData.custom = { color: 'factory', speed: 'standard', rims: 'factory', wheels: 'factory' };
+  group.userData.wheels = [];
+  group.traverse(object => {
+    if (object.userData.isWheel) {
+      object.userData.baseY = object.position.y;
+      group.userData.wheels.push(object);
+    }
+  });
+  const materials = [
+    ...group.userData.paintMaterials,
+    ...group.userData.rimMaterials,
+    ...group.userData.tireMaterials
+  ];
+  for (const material of materials) {
+    material.userData = material.userData || {};
+    material.userData.factoryColor = material.color.getHex();
+  }
+}
+
+function applyCustomization(group) {
+  const custom = group.userData.custom;
+  const color = CUSTOM_COLORS.find(option => option.id === custom.color) || CUSTOM_COLORS[0];
+  for (const material of group.userData.paintMaterials) {
+    material.color.set(color.value === null ? material.userData.factoryColor : color.value);
+  }
+  const rimColor = RIM_COLORS[custom.rims];
+  for (const material of group.userData.rimMaterials) {
+    material.color.set(rimColor === null ? material.userData.factoryColor : rimColor);
+  }
+  const wheelScale = WHEEL_SCALES[custom.wheels] || 1;
+  for (const wheel of group.userData.wheels) {
+    wheel.scale.setScalar(wheelScale);
+    wheel.position.y = wheel.userData.baseY * wheelScale;
+  }
+
+  group.position.y = 0;
+  group.updateMatrixWorld(true);
+  group.userData.groundOffset = -new THREE.Box3().setFromObject(group).min.y;
+  group.position.y = group.userData.groundOffset;
+}
+
+carGroups.forEach(group => {
+  registerCarCustomization(group);
+  applyCustomization(group);
+  group.visible = false;
 });
 
 // ---------------------------------------------------------------------------
@@ -1060,6 +1604,13 @@ const locationEl = document.getElementById('location');
 const speedEl = document.getElementById('speed');
 const minimap = document.getElementById('minimap');
 const miniCtx = minimap.getContext('2d');
+const customizeToggle = document.getElementById('customizeToggle');
+const customizePanel = document.getElementById('customizePanel');
+const colorOptions = document.getElementById('colorOptions');
+const speedOption = document.getElementById('speedOption');
+const rimOption = document.getElementById('rimOption');
+const wheelOption = document.getElementById('wheelOption');
+const customizeReset = document.getElementById('customizeReset');
 
 const player = { x: CX, y: CZ + 260, angle: -Math.PI / 2, speed: 0, carIndex: 0 };
 
@@ -1076,6 +1627,57 @@ CARS.forEach((car, i) => {
   car.btn = btn;
 });
 
+for (const option of CUSTOM_COLORS) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'colorSwatch';
+  button.title = option.label;
+  button.dataset.color = option.id;
+  button.style.background = option.css;
+  button.addEventListener('click', () => {
+    const group = carGroups[player.carIndex];
+    group.userData.custom.color = option.id;
+    applyCustomization(group);
+    syncCustomizationPanel();
+  });
+  colorOptions.appendChild(button);
+}
+
+customizeToggle.addEventListener('click', () => {
+  customizePanel.hidden = !customizePanel.hidden;
+  customizeToggle.setAttribute('aria-expanded', String(!customizePanel.hidden));
+});
+speedOption.addEventListener('change', () => {
+  carGroups[player.carIndex].userData.custom.speed = speedOption.value;
+});
+rimOption.addEventListener('change', () => {
+  const group = carGroups[player.carIndex];
+  group.userData.custom.rims = rimOption.value;
+  applyCustomization(group);
+});
+wheelOption.addEventListener('change', () => {
+  const group = carGroups[player.carIndex];
+  group.userData.custom.wheels = wheelOption.value;
+  applyCustomization(group);
+});
+customizeReset.addEventListener('click', () => {
+  const group = carGroups[player.carIndex];
+  group.userData.custom = { color: 'factory', speed: 'standard', rims: 'factory', wheels: 'factory' };
+  applyCustomization(group);
+  syncCustomizationPanel();
+});
+
+function syncCustomizationPanel() {
+  const custom = carGroups[player.carIndex].userData.custom;
+  speedOption.value = custom.speed;
+  rimOption.value = custom.rims;
+  wheelOption.value = custom.wheels;
+  for (const button of colorOptions.children) {
+    button.classList.toggle('active', button.dataset.color === custom.color);
+  }
+}
+syncCustomizationPanel();
+
 function switchCar(i) {
   if (i === player.carIndex) return;
   carGroups[player.carIndex].visible = false;
@@ -1083,6 +1685,7 @@ function switchCar(i) {
   carGroups[i].visible = true;
   player.speed *= 0.4;
   updateHud();
+  syncCustomizationPanel();
 }
 
 function updateHud() {
@@ -1126,7 +1729,13 @@ function resetCar() {
 // Fysica (hetzelfde als de 2D-versie)
 // ---------------------------------------------------------------------------
 function update(dt) {
-  const car = CARS[player.carIndex];
+  const baseCar = CARS[player.carIndex];
+  const speedMultiplier = SPEED_MULTIPLIERS[carGroups[player.carIndex].userData.custom.speed] || 1;
+  const car = {
+    ...baseCar,
+    topSpeed: baseCar.topSpeed * speedMultiplier,
+    accel: baseCar.accel * speedMultiplier
+  };
   const gas = keys['w'] || keys['arrowup'] || keys['gas'];
   const brake = keys['s'] || keys['arrowdown'] || keys['brake'];
   const left = keys['a'] || keys['arrowleft'] || keys['left'];
@@ -1210,12 +1819,12 @@ function update(dt) {
   // Chase-camera
   const fx = Math.cos(player.angle), fz = Math.sin(player.angle);
   const sf = Math.min(Math.abs(player.speed) / car.topSpeed, 1);
-  const dist = 9 + 5 * sf;
-  const height = 3.4 + 1.6 * sf;
+  const dist = 8 + 1.5 * sf;
+  const height = 3.2 + 0.8 * sf;
   const desiredX = player.x - fx * dist;
   const desiredZ = player.y - fz * dist;
-  const desiredTX = player.x + fx * 5;
-  const desiredTZ = player.y + fz * 5;
+  const desiredTX = player.x + fx * 3.5;
+  const desiredTZ = player.y + fz * 3.5;
   if (!camInit) {
     camPos.set(desiredX, height, desiredZ);
     camTarget.set(desiredTX, 1.2, desiredTZ);
@@ -1265,6 +1874,8 @@ function loop(now) {
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
   update(dt);
+  waterMaterial.uniforms.time.value = now / 1000;
+  renderWaterReflection();
   renderer.render(scene, camera);
   drawMinimap();
   requestAnimationFrame(loop);
